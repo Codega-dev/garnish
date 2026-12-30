@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/garnish/app/wikifs"
 	"example.com/garnish/docpage"
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/canvas"
@@ -214,15 +215,14 @@ var Scenes = map[string]func(*Stage){
 		})
 		s.p.toggleChat()
 	},
-	"history": func(s *Stage) {
-		s.srv.With(func() {
-			s.srv.History = []map[string]any{
-				{"sha": "abc", "date": "2026-12-21T10:00:00Z", "author": "Ada Lovelace", "message": "Say when to start", "diff": "@@ -5 +5 @@\n-Do this.\n+Do this first."},
-				{"sha": "def", "date": "2026-12-18T16:30:00Z", "author": "Grace Hopper", "message": "Add the setup guide", "diff": "+Do this."}}
-		})
+	"history-version": func(s *Stage) {
 		s.page("", "/guides/setup.md")
-		s.p.openHistory()
-		s.until(func() bool { return len(s.p.review.revisions) > 0 })
+		var was string
+		s.srv.With(func() {
+			was = s.srv.Keep("---\ntitle: Setup guide\nversion: 1\n---\n\nDo this.\n\n## Next steps\n\nRead [about us](/about/).\n")
+		})
+		s.p.showVersion(pastState{file: "/guides/setup.md"}, wikifs.Revision{Version: was, Date: "2026-12-18T16:30:00Z", Message: "Add the setup guide"})
+		s.until(func() bool { return s.p.lookup("wiki-version-page") != nil })
 	},
 	"new-page": func(s *Stage) {
 		s.page("d1", "/guides/setup.md")
@@ -378,12 +378,16 @@ func Scene(name string, w, h int) *Page {
 	return s.p
 }
 
-// SceneOverlay draws the dialog that is open over a scene.
+// SceneOverlay draws the dialogs that are open over a scene, a question on top.
 func SceneOverlay(w core.Widget, surf canvas.Surface) {
+	ask := w.(*Page).dialog("wiki-ask-dialog")
 	for _, d := range w.(*Page).modals {
-		if d.IsOpen() {
+		if d.IsOpen() && d != ask {
 			d.DrawOverlay(surf)
 		}
+	}
+	if ask.IsOpen() {
+		ask.DrawOverlay(surf)
 	}
 	if m := w.(*Page).bar.langs; m.IsOpen() {
 		m.DrawOverlay(surf)

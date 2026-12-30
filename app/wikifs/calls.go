@@ -310,16 +310,6 @@ func (v *View) PageVersion(p, version string, done func(string, error)) {
 	ask(v.w, "page", nil, req, func(a pageAnswer, err error) { done(a.Source, err) })
 }
 
-// History reads a page's log, newest first (wiki.history).
-func (w *WikiFS) History(ref files.Ref, p string, done func([]Revision, error)) {
-	req := map[string]any{"path": strings.TrimPrefix(cleanPath(p), "/"), "draft": string(ref)}
-	ask(w, "history", nil, req, func(a struct {
-		History []Revision `json:"history"`
-	}, err error) {
-		done(a.History, err)
-	})
-}
-
 // SignaturePage is one page of a draft that somebody has to sign. CanSign is
 // about the caller. Path is an FS path.
 type SignaturePage struct {

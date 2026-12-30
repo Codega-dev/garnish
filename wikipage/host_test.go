@@ -84,8 +84,6 @@ func TestAWikiThatIsOnlyRead(t *testing.T) {
 		t.Errorf("it offers %q and says %q", got, r.notice())
 	}
 	contains(t, "status", r.text("wiki-status"), "Read only")
-	r.menu("Page history…")
-	r.until("the reason", func() bool { return strings.Contains(r.text("wiki-history-note"), "can only be read") })
 	for _, n := range r.notes {
 		if n.Text != "" {
 			t.Errorf("it says %+v", n)

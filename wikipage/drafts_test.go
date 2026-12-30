@@ -232,32 +232,6 @@ func TestADraftThatIsGone(t *testing.T) {
 	contains(t, "text", r.ed().Source(), "mine ")
 }
 
-func TestHistoryDialog(t *testing.T) {
-	r := open(t, setup{srv: func(s *wikifake.Server) {
-		s.History = []map[string]any{
-			{"sha": "abc", "date": "2026-12-21T10:00:00Z", "author": "Ada Lovelace", "message": "Second change\n\nMore", "diff": "-old\n+new"},
-			{"sha": "def", "date": "2026-12-20T10:00:00Z", "message": "First change", "diff": "+old"}}
-	}})
-	r.showing("/_index.md")
-	r.menu("Page history…")
-	r.until("the log", func() bool { return len(r.rows("wiki-history-list")) == 2 })
-	contains(t, "message", r.text("wiki-history-message"), "Second change", "2026-12-21 10:00 by Ada Lovelace")
-	if got := r.rows("wiki-history-list")[0]; got != "2026-12-21 10:00  Ada Lovelace · Second change" {
-		t.Errorf("the row says %q", got)
-	}
-	r.row(r.widget("wiki-history-list").(*inputs.Tree), "2026-12-20 10:00  First change")
-	contains(t, "message", r.text("wiki-history-message"), "First change")
-	r.press("wiki-history-close")
-	r.srv.With(func() { r.srv.History = nil })
-	r.menu("Page history…")
-	r.until("nothing", func() bool { return strings.Contains(r.text("wiki-history-note"), "no history") })
-	r.press("wiki-history-close")
-	stop := r.refuse("history", http.StatusBadGateway, "", "git is away")
-	defer stop()
-	r.menu("Page history…")
-	r.until("the failure", func() bool { return strings.Contains(r.text("wiki-history-note"), "git is away") })
-}
-
 func signState(canSign bool) map[string]any {
 	return map[string]any{"available": true, "draft": "d1", "requested": true, "satisfied": false, "can_sign": canSign, "last_title": "QA lead",
 		"status_text": "Waiting for signatures.", "signers_text": "About us: ada@example.com, bob@example.com",
@@ -502,8 +476,8 @@ func TestServedViews(t *testing.T) {
 	var commands map[string]func()
 	r := open(t, setup{
 		srv: func(s *wikifake.Server) {
-			s.Views = []map[string]string{{"kind": "drafts", "source": "package views"}, {"kind": "history", "source": "bad"}}
-			s.History = []map[string]any{{"sha": "a", "date": "", "message": "M", "diff": ""}}
+			s.Views = []map[string]string{{"kind": "drafts", "source": "package views"}, {"kind": "signatures", "source": "bad"}}
+			s.Signs = signState(true)
 		},
 		opts: Options{ServedView: func(kind, source string, c map[string]func()) (ServedView, error) {
 			if source == "bad" {
@@ -520,8 +494,9 @@ func TestServedViews(t *testing.T) {
 		t.Errorf("row %v, commands %v", stub.rows[0], commands)
 	}
 	r.press("wiki-drafts-back")
-	r.menu("Page history…")
-	r.until("the page's own screen", func() bool { return r.p.lookup("wiki-history-message") != nil && r.visible("wiki-history-view") })
+	r.draft("d1")
+	r.menu("Signatures…")
+	r.until("the page's own screen", func() bool { return r.p.lookup("wiki-signatures-sign") != nil })
 }
 
 // Two lists are on their way and the older answer comes last: it changes nothing.

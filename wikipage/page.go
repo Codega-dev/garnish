@@ -97,6 +97,8 @@ type Page struct {
 	listing   bool          // the list of drafts is in the place of the pages
 	listed    *data.Strings // the drafts that have a row there
 
+	servedPage servedPage // the plugin's page in a dialog
+
 	ask     askState
 	creates string // the folder the New dialog creates in
 	review  reviewDialogs
@@ -731,7 +733,7 @@ func (p *Page) showMissing(pagePath string) {
 		n.actions = append(n.actions, noticeAction{"Create it in a draft", p.openEdit})
 	}
 	if p.active == "" {
-		n.actions = append(n.actions, noticeAction{"Open the front page", func() { p.OpenHref("/") }})
+		n.actions = append(n.actions, noticeAction{"Open the front page", p.OpenHome})
 	}
 	p.missing = n
 	p.sync()

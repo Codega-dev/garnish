@@ -40,10 +40,11 @@ type Options struct {
 	OwnChatButton bool
 	// Routes gives every page an address. Nil means pages have none.
 	Routes *Routes
-	// ServedView shows one of the plugin's own screens (drafts, history,
-	// signatures) from its glimmer source. Nil, or an error, shows wikipage's
-	// own version of that screen, which has the same fields and buttons. The drafts
-	// screen shows in the details of a draft's row, which has the name and buttons.
+	// ServedView draws the plugin's screens of a draft (kind "drafts") and of its
+	// signatures ("signatures") from their glimmer source. Nil, or an error, shows
+	// wikipage's own version of that screen, which has the same fields and buttons. The
+	// drafts screen shows in the details of a draft's row, which has the name and buttons.
+	// The plugin's other screens are pages that wikipage shows itself.
 	ServedView func(kind, source string, commands map[string]func()) (ServedView, error)
 	// SigningProof has the person sign in again and answers the proof
 	// (POST /auth/sign/... on the server; signin.Prove does it). It is called each

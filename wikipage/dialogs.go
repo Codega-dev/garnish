@@ -124,8 +124,8 @@ type reviewDialogs struct {
 	served  map[string]string // the plugin's screens by kind, nil until asked
 	waiting []func()          // runs when served is in
 
-	revisions   []wikifs.Revision
-	historyView ServedView
+	// versionAsked counts the versions opened; only the last one shows.
+	versionAsked int
 
 	signs    wikifs.SignatureState
 	signRef  files.Ref
@@ -137,9 +137,10 @@ type reviewDialogs struct {
 }
 
 func (p *Page) closeReviews() {
-	for _, id := range []string{"wiki-history-dialog", "wiki-sign-dialog"} {
+	for _, id := range []string{"wiki-version-dialog", "wiki-sign-dialog"} {
 		p.dialog(id).Close()
 	}
+	p.closeServed()
 }
 
 // withViews runs next once the plugin's screens are known, or known not to come.
@@ -231,69 +232,6 @@ func (p *Page) showButton(v core.Widget, id string, on bool) {
 	if b, ok := core.FindByID(v, id).(*inputs.Button); ok {
 		b.SetVisible(on)
 	}
-}
-
-// openHistory lists the saved versions of the page in front.
-func (p *Page) openHistory() {
-	file, ref := p.active, p.ref
-	if file == "" {
-		return
-	}
-	p.review.revisions = nil
-	setRows(p.historyList(), nil)
-	p.find("wiki-history-view").SetVisible(false)
-	p.dialog("wiki-history-dialog").Title = "History of “" + p.PageTitle(file) + "”"
-	p.label("wiki-history-note", "Loading…")
-	p.dialog("wiki-history-dialog").OpenIn(p)
-	w := p.wiki
-	p.withViews(func() {
-		w.History(ref, file, func(list []wikifs.Revision, err error) {
-			if p.wiki != w || p.ref != ref || p.active != file {
-				return
-			}
-			if err != nil {
-				p.label("wiki-history-note", "The history could not be read: "+plain(err))
-				return
-			}
-			if len(list) == 0 {
-				p.label("wiki-history-note", "This page has no history yet.")
-				return
-			}
-			p.label("wiki-history-note", "")
-			if p.review.historyView == nil {
-				p.review.historyView = p.mount("history", "wiki-history-view", newHistoryDetail, nil)
-			}
-			p.review.revisions = list
-			rows := make([]string, len(list))
-			for i, r := range list {
-				first, _, _ := strings.Cut(r.Message, "\n")
-				if r.Author != "" {
-					first = r.Author + " · " + first
-				}
-				rows[i] = strings.TrimSpace(shortTime(r.Date) + "  " + first)
-			}
-			setRows(p.historyList(), rows)
-			selectRow(p.historyList(), 0)
-		})
-	})
-}
-
-func (p *Page) historyList() *inputs.Tree {
-	return p.lookup("wiki-history-list").(*inputs.Tree)
-}
-
-func (p *Page) revisionPicked(n *inputs.TreeNode) {
-	i := rowOf(p.historyList(), n)
-	if i < 0 || i >= len(p.review.revisions) || p.review.historyView == nil {
-		return
-	}
-	r := p.review.revisions[i]
-	p.find("wiki-history-view").SetVisible(true)
-	when := shortTime(r.Date)
-	if r.Author != "" {
-		when += " by " + r.Author
-	}
-	p.review.historyView.SetRow(map[string]any{"message": strings.TrimSpace(r.Message) + "\n" + when, "diff": r.Diff})
 }
 
 // noSigning is why Sign is off where the host cannot have the person sign in

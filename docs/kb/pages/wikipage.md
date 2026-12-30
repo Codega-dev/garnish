@@ -39,9 +39,10 @@ co-editing relay, and tells by `Retarget` whether a new token is the same person
 the server says the same when asked who it is). The host then has the person sign in;
 their text waits in the tabs. `Update` runs once a frame.
 
-A host with a header of its own leads into the page with `Find`, the search by title and
-address, `OpenHome` for the front page and `OpenDrafts` for the list of drafts.
-`DraftsShown` says whether that list is what shows, for a link in the header that marks
+A host with a header of its own leads into the page with `Find`, a dialog that goes to a
+page by its title or address, `OpenHome` for the front page, `OpenDrafts` for the list of
+drafts and `OpenProblems` for [what is wrong in the wiki](#the-problems-of-the-whole-wiki).
+`DraftsShown` says whether that is what shows, for a link in the header that marks
 where the person is.
 
 ## What the host supplies
@@ -52,13 +53,15 @@ where the person is.
 | `ChatPanel`, or `OfferChat` once the host knows | the "Ask the wiki" drawer | no button |
 | `OwnChatButton` | the host has a button of its own for that drawer, which calls `ToggleChat` and shows by `ChatShown` | the page has one in its bar or menu |
 | `Routes` | an address for every page | no addresses |
-| `ServedView` | draws the plugin's own drafts, history and signatures screens | the page's own, with the same ids, columns and commands |
+| `ServedView` | draws the plugin's own drafts and signatures screens | the page's own, with the same ids, columns and commands |
 | `SigningProof` | has the person sign in again and answers the proof (`signin.Prove`) | Sign is off and says why |
 | `App` | the name under which a person's choices are kept (`app/userstore`) | "garnish" |
 | `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
 | `AsSite` | published pages are read as on a web site ([As a web site](#as-a-web-site)) | the bar and the tabs of a draft |
 | `ConfigureExplorer`, `ConfigureMarkdown` | the look of the list of pages and of a page's editor ([Its look](#its-look)) | garnish's own |
 | `Labels` | the words above the list, on its first row and where no page is open | Pages, Home, a hint |
+
+Nothing is needed for [the plugin's pages](#the-plugins-pages).
 
 The person is always the `Viewer` of the binding: comments and co-edits carry
 their id. With no id comments cannot be written, and nobody else's is used. The
@@ -71,6 +74,21 @@ plugin is from before it sent names) is shown as Somebody.
 A host that learns only from the server whether there is a chat calls `OfferChat`, with
 nil to take it away. The panel is dropped, and its conversation with it, when another
 person is bound.
+
+## The plugin's pages
+
+Most of what shows beside the wiki's pages is served by omni's wiki plugin and drawn by
+[servedpage](servedpage.md): the problems and a page's history. What each shows and what
+can be done in it is the plugin's to say
+([omni's page](../../../../omni/docs/kb/plugins/wiki/wiki.md)); wikipage gives it a dialog
+and carries out its commands. The kinds, their parameters, the
+commands and the slots are in the package's documentation (`wikipage/doc.go`).
+
+- **A server that does not have a page**, because the plugin is older or the role may not
+  read its pages, is told of in the page's place: what is missing and who can help, Try
+  again, and Close, which leads back. The wiki's pages themselves need none of these.
+- `TestThePluginsPages` reads every kind from the omni beside garnish and fails for a
+  widget, property, command or slot that wikipage does not have.
 
 ## As a web site
 
@@ -109,12 +127,32 @@ opts.ConfigureMarkdown = func(m docpage.MarkdownSetup) {
 The hooks run each time the list is bound and for each page that opens, after the page's
 own settings. They are for the look: what the page has set on the widgets must stay.
 
+## Page history
+
+History lists what the page has been, newest first: of the published pages one row for
+each publish, with its message and who wrote it, and in a draft the draft's own saves
+before those. A row says the page's own version (`version` in its settings) when it had
+one. The newest hundred are listed, and a note says when there are more. For the row
+picked the dialog shows what changed, and:
+
+- **Open** shows the page as it was, drawn as in its tab, under a notice that says so. The
+  text is that version's; a picture beside the page is the one there is now.
+- **PDF** saves the one the wiki keeps of that version. A PDF that belongs to no version,
+  such as one imported from before the wiki, has a row of its own.
+- **Restore…**, for who may edit, puts that text into the draft shown, or into a new one
+  from the published pages, and opens it. Nothing is published by it. A text from long ago
+  is restored with its errors, such as links to pages that have moved, and the message
+  says how many there are to fix.
+
+The version the page has now has no Restore. With a plugin that does not answer versions
+of texts only the changes show.
+
 ## On a phone
 
 In a window narrower than `core.BreakpointSm` one part of the page shows at a time
 (see [docpage](docpage.md)), and:
 
-- the dialogs take the width there is, and Page history has its list above the rest;
+- the dialogs take the width there is;
 - a row of the list of drafts says its errors in words, and its name is what opens it;
 - the choice of languages is a picture without a name, and beside Publish it is in the ⋮
   menu;
@@ -162,8 +200,8 @@ is the guides: their sections and pages in their order, in the language shown.
   its file, and guides are changed in the repository. The page says so.
 - **A new page** made in a section goes beside the section's first page, and is not in
   the guide until its file has it. The dialog says so.
-- **Save "..." as PDF…** in the menu prints each guide that has the page in front, whole
-  and as it is saved, in the language shown.
+- **Save "..." as PDF…** in the menu prints each guide that has the page in front, as it is
+  saved, in the language shown.
 - **invariant:** the rows of a guide have paths of their own (`app/wikifs/guides.go`).
   None reaches the server, a save or a tab: `WikiFS.RowPage` and `RowFolder` turn them
   into pages and folders first.
@@ -189,6 +227,8 @@ asked for. A row has the buttons its reader may use.
 The pages stay open behind the list, with their unsaved text: opening another draft asks
 about it, as anywhere, and the button beside the title leads back to them.
 
+## Reading
+
 Back and Forward show a page from where it was left. A link starts at the top of the page,
 or at the heading it names.
 
@@ -196,7 +236,7 @@ The explorer marks the row of the page in front. When a page comes to the front 
 link, an address or a search, the folders down to its row open and the list scrolls to
 it. That happens once for each page, so a folder that somebody closes stays closed. A folder that has only its own page
 lists nothing, so its row has no caret. Times show in the person's own zone,
-and the page history names who saved each version.
+and the page history names who wrote each version.
 
 What a person may do comes from `wiki.access`. Until it answers, and when it
 fails, the page is read only and says why. It is advice: a refusal by the server
@@ -210,7 +250,7 @@ The published listing and its search leave hidden pages out, as `wiki.tree` does
 hidden page opens by its address. In a draft hidden pages are listed dimmed.
 
 The bar shows what stands between the draft and its publication: errors, missing
-signatures and pending suggestions, with their number once every page that has any is
+signatures and pending suggestions, the suggestions with their number once every page that has any is
 open (the server counts both halves of a replacement, a page counts one). What it says of errors includes the page in
 front as it stands, which is what the badge beside it counts: errors in unsaved
 text, or older ones that are published already and do not stop the draft. A page
@@ -281,6 +321,14 @@ opens no such session. Without the grant drafts are edited alone.
 - **New pages** ask for a title; the server names the file.
 - **Rename, move and delete** list the links into the page and change them in the
   same save. A signed page, or one whose images lie beside it, does not move.
+
+## The problems of the whole wiki
+
+While a page is edited the bar has its problems. "Problems in the wiki…" in the ⋮ menu, for
+people who may edit, lists those of every page: of the published pages, or of the draft
+that is open. It is for what nobody edits just now, such as a page that came by git or one
+whose link leads to a page that is gone. The errors are listed, and the warnings with a
+tick; a click opens the page.
 
 ## Images
 

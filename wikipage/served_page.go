@@ -1,0 +1,177 @@
+package wikipage
+
+import (
+	"encoding/json"
+	"errors"
+	"maps"
+	"strings"
+	"sync"
+
+	"example.com/garnish/app/servedpage"
+	"example.com/garnish/app/wikifs"
+	"github.com/ricochet2200/glimmer/core"
+	_ "github.com/ricochet2200/glimmer/datetime" // the DateTimePicker of the plugin's pages
+	"github.com/ricochet2200/glimmer/dialogs"
+	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/theme"
+)
+
+// wikiPlugin is the owner of the pages.
+const wikiPlugin = "wiki"
+
+// servedPage is the page of the plugin's in the dialog "wiki-served-dialog".
+type servedPage struct {
+	view  *servedpage.View
+	asked int      // counts the openings; only the last one shows
+	heard []func() // the page's own, after a change
+}
+
+// closeServed closes the page of the plugin's, also one that is on its way.
+func (p *Page) closeServed() {
+	p.servedPage.asked++
+	p.servedPage.heard = nil
+	if p.servedPage.view != nil {
+		p.servedPage.view.Close()
+		p.servedPage.view = nil
+	}
+	p.dialog("wiki-served-dialog").Close()
+}
+
+// words is what the plugin's pages may be made of. TestThePluginsPages says what is missing.
+var words = sync.OnceValue(func() *servedpage.Vocabulary {
+	return servedpage.NewVocabulary("Label", "Container", "Spacer", "Button", "Checkbox", "Tree", "Link", "Chip", "Separator", "EmptyState", "Notice",
+		"DateTimePicker", "TextInput", "ComboBox", "ProgressBar", "RadioButton")
+})
+
+// loadServed reads the plugin's page kind and gives it to show, or what says that there is
+// none (servedpage.Open), which gives another when the person asks again. o has what is the
+// page's own beside the commands of all, and its own commands.
+func (p *Page) loadServed(kind string, o servedpage.Options, show func(*servedpage.View)) {
+	w := p.wiki
+	own := o.Commands
+	o.Owner, o.Words, o.Commands, o.Confirm = wikiPlugin, words(), p.servedCommands(), p.servedQuestion
+	maps.Copy(o.Commands, own)
+	o.Call = func(handler string, args map[string]any, done func(json.RawMessage, error)) {
+		w.Ask(strings.TrimPrefix(handler, wikiPlugin+"."), args, func(raw json.RawMessage, err error) {
+			if err != nil {
+				err = errors.New(plain(err))
+			}
+			done(raw, err)
+		})
+	}
+	servedpage.Open(kind, o, show)
+}
+
+// openServed opens the plugin's page kind about the page in front in a dialog.
+func (p *Page) openServed(kind string) {
+	p.openServedWith(kind, map[string]any{"draft": string(p.ref), "path": strings.TrimPrefix(p.active, "/"), "title": p.PageTitle(p.active)})
+}
+
+func (p *Page) openServedWith(kind string, params map[string]any) {
+	p.closeServed()
+	asked, w := p.servedPage.asked, p.wiki
+	subscribe := func(_ string, heard func()) func() {
+		p.servedPage.heard = append(p.servedPage.heard, heard)
+		return func() {}
+	}
+	p.loadServed(kind, servedpage.Options{Slots: p.servedSlots(), Params: params, Subscribe: subscribe}, func(view *servedpage.View) {
+		if p.wiki != w || p.servedPage.asked != asked {
+			view.Close()
+			return
+		}
+		if p.servedPage.view != nil {
+			p.servedPage.view.Close()
+		}
+		p.servedPage.view = view
+		view.SetRow(params)
+		stamp(p.lookup("wiki-served-page").(*inputs.Container), view)
+		d := p.dialog("wiki-served-dialog")
+		d.Title = view.Title()
+		p.setDialogWidth(d, servedWidths[view.Width()])
+		if !d.IsOpen() {
+			d.OpenIn(p)
+		}
+		view.Focus()
+	})
+}
+
+// servedWidths are the widths a page can ask for. The one of a dialog of lists is for a
+// page that does not.
+var servedWidths = map[string]dialogs.DialogMaxWidth{"": dialogs.DialogMaxWidthMD, "xs": dialogs.DialogMaxWidthXS, "sm": dialogs.DialogMaxWidthSM,
+	"md": dialogs.DialogMaxWidthMD, "lg": dialogs.DialogMaxWidthLG}
+
+func (p *Page) servedQuestion(q servedpage.Question, yes func()) {
+	p.askFirst(question{title: q.Title, body: q.Body, ok: q.OK, onOK: yes})
+}
+
+// servedComparison draws what a version changed in the page in front.
+func (p *Page) servedComparison() func(servedpage.Args) core.Widget {
+	file, ref, asked := p.active, p.ref, 0
+	return func(a servedpage.Args) core.Widget {
+		asked++
+		n, lines := asked, a.Text("lines")
+		c := wikifs.DraftChange{Path: file, Version: a.Text("version"), OldVersion: a.Text("before")}
+		if lines == "" && c.Version == "" {
+			return nil
+		}
+		ed := editors.NewEditor("wiki-served-comparison", nil)
+		ed.SetEditable(false)
+		ed.SetStretch(1, 0)
+		ed.SetFixedSize(0, theme.Active().Tokens.Space(100))
+		plainLines := func() {
+			ed.SetFlavor(editors.PlainTextFlavor{})
+			ed.Reload(lines)
+		}
+		plainLines()
+		if c.Version == "" {
+			return ed
+		}
+		w := p.wiki
+		p.versions(ref, c, func(was, now string, err error) {
+			if err == nil && p.wiki == w && n == asked && was != now && p.compare(ed, ref, file, was, now, editors.ComparisonOptions{ChangesOnly: true}) == 0 {
+				plainLines()
+			}
+		})
+		return ed
+	}
+}
+
+// servedSlots are the parts that the wiki draws in a page of the plugin's.
+func (p *Page) servedSlots() map[string]func(servedpage.Args) core.Widget {
+	return map[string]func(servedpage.Args) core.Widget{
+		"comparison": p.servedComparison(),
+	}
+}
+
+// servedCommands are what a page of the plugin's can have the wiki do.
+func (p *Page) servedCommands() servedpage.Commands {
+	of := pastState{file: p.active, ref: p.ref}
+	version := func(a servedpage.Args) wikifs.Revision {
+		return wikifs.Revision{Version: a.Text("version"), Date: a.Text("date"), Message: a.Text("summary"), PDF: a.Text("name")}
+	}
+	return servedpage.Commands{
+		"open_version": func(a servedpage.Args) { p.showVersion(of, version(a)) },
+		"save_pdf":     func(a servedpage.Args) { p.savePDFOf(of, version(a)) },
+		"restore": func(a servedpage.Args) {
+			if r := version(a); r.Version != "" && p.access.Edit {
+				p.guard(func() { p.restore(of, r) }, nil)
+			}
+		},
+		"open": func(a servedpage.Args) {
+			if href := a.Text("href"); href != "" {
+				p.closeServed()
+				p.uncover()
+				p.openHrefFrom("", href)
+			}
+		},
+		"close": func(servedpage.Args) { p.closeServed() },
+		"message": func(a servedpage.Args) {
+			if failed, _ := a["error"].(bool); failed {
+				p.opts.Notify.Error("wiki-served:", a.Text("text"))
+				return
+			}
+			p.opts.Notify.Success("wiki-served:", a.Text("text"))
+		},
+	}
+}

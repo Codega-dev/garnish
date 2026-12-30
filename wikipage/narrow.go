@@ -1,24 +1,22 @@
 package wikipage
 
 import (
+	"slices"
+
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 // phone is the page in a window as narrow as a phone's: the chat covers the page while
-// it is open, and the dialogs take the window's width, with a list above what it lists
-// and not beside it.
+// it is open, and the dialogs take the window's width.
 //
-// **invariant:** the sizes the page is built with are kept in sheet, wide and widths, and
+// **invariant:** the sizes the page is built with are kept in sheet and widths, and
 // it gets them back.
 type phone struct {
 	on, covered bool
 	sheet       int
-	wide        [2]core.SizeHints        // of the history dialog's parts
 	widths      []dialogs.DialogMaxWidth // of the dialogs, as in modals
 }
 
@@ -47,7 +45,6 @@ func (p *Page) arrange(w int, narrow bool) {
 			sheet.Size = ph.sheet
 		}
 		p.lookup("wiki-chat-head").Base().SetVisible(narrow)
-		p.stackHistory(narrow)
 		p.syncDrafts()
 		for i, d := range p.modals {
 			d.FullWidth = narrow
@@ -69,26 +66,13 @@ func (p *Page) arrange(w int, narrow bool) {
 	}
 }
 
-// stackHistory puts the list of the history dialog above its other part, or beside it
-// again.
-func (p *Page) stackHistory(narrow bool) {
-	space := theme.Active().Tokens.Space
-	row := p.lookup("wiki-history-row").(*inputs.Container)
-	if narrow {
-		row.SetLayout(layout.NewVerticalLayout(space(theme.GapUnitDefault)))
-	} else {
-		row.SetLayout(layout.NewHorizontalLayout(space(theme.GapUnitLoose)))
+// setDialogWidth has d be at most w wide, on a phone from when the window is wider again.
+func (p *Page) setDialogWidth(d *dialogs.Dialog, w dialogs.DialogMaxWidth) {
+	if i := slices.Index(p.modals, d); p.phone.on && i >= 0 {
+		p.phone.widths[i] = w
+		return
 	}
-	for i, height := range []int{space(36), space(80)} {
-		w := p.find([]string{"wiki-history-list", "wiki-history-side"}[i])
-		if narrow {
-			p.phone.wide[i] = w.Hints
-			w.Hints = core.SizeHints{StretchH: 1}
-			w.SetFixedSize(0, height)
-		} else {
-			w.Hints = p.phone.wide[i]
-		}
-	}
+	d.MaxWidthVariant = w
 }
 
 // uncover takes away what is in the place of the page, a chat on a phone or the list of

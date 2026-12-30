@@ -339,6 +339,19 @@ func (r *rig) note(topic string) notify.Note {
 	return notify.Note{}
 }
 
+func (r *rig) key(k core.Key, mods ...core.Key) {
+	for _, m := range mods {
+		r.in.SetKey(m, true)
+	}
+	r.in.SetKey(k, true)
+	r.frame()
+	r.in.SetKey(k, false)
+	for _, m := range mods {
+		r.in.SetKey(m, false)
+	}
+	r.frame()
+}
+
 func (r *rig) isOpen(dialog string) bool { return r.p.dialog(dialog).IsOpen() }
 
 // draft opens a draft and waits for its front page.

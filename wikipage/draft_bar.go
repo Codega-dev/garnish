@@ -257,15 +257,6 @@ func setRows(t *inputs.Tree, labels []string) {
 	})
 }
 
-// rowOf is the place of a node among its list's rows, or -1 for a nil or
-// unknown node. The index comes from the source's RowKey, not from Root.
-func rowOf(t *inputs.Tree, n *inputs.TreeNode) int {
-	if t == nil || n == nil {
-		return -1
-	}
-	return indexOfKey(t.RowKeyOf(n))
-}
-
 // indexOfKey turns a row key made by setRows back into its index.
 func indexOfKey(key inputs.RowKey) int {
 	if key == "" {
@@ -276,13 +267,6 @@ func indexOfKey(key inputs.RowKey) int {
 		return -1
 	}
 	return i
-}
-
-// selectRow selects the i-th visible row, if there is one.
-func selectRow(t *inputs.Tree, i int) {
-	if nodes := t.VisibleNodes(); i >= 0 && i < len(nodes) {
-		t.Select(nodes[i])
-	}
 }
 
 func (b *DraftBar) noticeRow(ev inputs.RowActivated) {
@@ -341,13 +325,16 @@ func (p *Page) menuItems() []menus.MenuItem {
 	}
 	items = append(items, sep)
 	if p.active != "" && (p.bar.narrow || !p.reads()) { // else they have buttons
-		items = append(items, menus.MenuItem{Label: "Page history…", OnClick: p.openHistory},
-			menus.MenuItem{Label: "Save as PDF…", OnClick: p.savePDF})
+		items = append(items, menus.MenuItem{Label: "Page history…", OnClick: p.openHistory})
+		items = append(items, menus.MenuItem{Label: "Save as PDF…", OnClick: p.savePDF})
 		for _, g := range p.wiki.GuidesOf(p.active, p.ref) {
 			items = append(items, menus.MenuItem{Label: "Save “" + g.Title + "” as PDF…", OnClick: func() { p.saveGuidePDF(g) }})
 		}
 	}
 	items = append(items, menus.MenuItem{Label: "Drafts…", OnClick: p.OpenDrafts})
+	if p.access.Edit {
+		items = append(items, menus.MenuItem{Label: "Problems in the wiki…", OnClick: p.OpenProblems})
+	}
 	if p.ref != "" {
 		items = append(items, menus.MenuItem{Label: "Signatures…", OnClick: p.openSignatures})
 	}

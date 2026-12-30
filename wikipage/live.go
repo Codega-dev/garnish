@@ -137,6 +137,9 @@ func (p *Page) lookAgain(file string) {
 func (p *Page) serverChanged(c wikifs.Change) {
 	p.wiki.ServerChanged(c)
 	p.soonDrafts()
+	for _, heard := range p.servedPage.heard {
+		heard()
+	}
 	if c.Draft != p.ref {
 		return
 	}

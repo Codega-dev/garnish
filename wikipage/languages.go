@@ -116,7 +116,7 @@ func (p *Page) switchLanguage(code string) {
 			return
 		}
 		if err != nil {
-			p.OpenHref("/")
+			p.OpenHome()
 			return
 		}
 		to, ok := l.In(code)

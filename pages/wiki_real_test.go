@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -132,14 +133,19 @@ func TestRealWikiEntry(t *testing.T) {
 		t.Errorf("the draft has %q", src)
 	}
 
-	// The plugin serves its screens, and garnish draws them.
+	// The plugin serves its screens, and garnish draws two of them; the others show in
+	// the wiki itself.
 	views, err := servedByPlugin(t, srv)
-	if err != nil || len(views) != 3 {
-		t.Fatalf("the plugin serves %v, %v", views, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, kind := range views {
-		if _, err := w.servedView(kind[0], kind[1], map[string]func(){}); err != nil {
-			t.Errorf("the plugin's %s screen: %v", kind[0], err)
+	for _, kind := range []string{"drafts", "signatures"} {
+		at := slices.IndexFunc(views, func(v [2]string) bool { return v[0] == kind })
+		if at < 0 {
+			t.Fatalf("no %s among the %d screens of the plugin", kind, len(views))
+		}
+		if _, err := w.servedView(views[at][0], views[at][1], map[string]func(){}); err != nil {
+			t.Errorf("the plugin's %s screen: %v", kind, err)
 		}
 	}
 	pick("Drafts…")
