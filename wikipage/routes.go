@@ -17,6 +17,7 @@ import (
 // address keeps working in its older forms: "#/wiki/<slug>" too. The list of drafts
 // is "#/<prefix>/?view=drafts", which no page can have: the "?" of a name is escaped. How
 // the translations stand is "?view=languages", with "&draft=<id>" for a draft's.
+// In a wiki of several repositories the name of any but the first follows the prefix.
 
 // navigator is the part of nav.Router the page uses. soloRouter is one for an
 // application that is only this wiki.
@@ -29,11 +30,15 @@ type navigator interface {
 
 // place is what an address names.
 type place struct {
+	repo   string // set in a wiki of several repositories, see Page.repoOf
 	ref    files.Ref
 	href   string // the page as a link from the root
 	anchor string
-	drafts bool // the list of drafts, and no page
-	langs  bool // how the translations stand, and no page
+	drafts bool   // the list of drafts, and no page
+	langs  bool   // how the translations stand, and no page
+	view   string // what "view" asks for, of the repository href may name, and its query
+	query  string
+	led    bool // one of the wiki's redirects led here
 }
 
 // escapeSegment escapes s so that it holds none of "/?#%" and spaces.
@@ -83,8 +88,11 @@ func parsePlace(rest string, decoded bool) place {
 	body, query, _ := strings.Cut(body, "?")
 	if q, err := url.ParseQuery(query); err == nil {
 		pl.ref = files.Ref(q.Get("draft"))
-		root := strings.Trim(body, "/") == ""
-		pl.drafts, pl.langs = root && q.Get("view") == draftsQuery, root && q.Get("view") == languagesQuery
+		pl.view, pl.query = q.Get("view"), query
+		if pl.view == "" {
+			pl.query = ""
+		}
+		pl.settle(strings.Trim(body, "/") == "")
 	}
 	if a, err := url.PathUnescape(anchor); err == nil {
 		anchor = a
@@ -93,13 +101,19 @@ func parsePlace(rest string, decoded bool) place {
 	return pl
 }
 
+// settle makes of what "view" asks for the list it means, at the root of a
+// repository; a page has no such view.
+func (pl *place) settle(root bool) {
+	pl.drafts, pl.langs = root && pl.view == draftsQuery, root && pl.view == languagesQuery
+}
+
 // Address is the address of a page of the draft shown, "" when the host gave
 // the wiki no addresses.
 func (p *Page) Address(pagePath, anchor string) string {
 	if p.opts.Routes == nil {
 		return ""
 	}
-	return addressOf(p.opts.Routes.Prefix, p.ref, p.wiki.PageURL(p.ref, pagePath), anchor)
+	return p.inRepo(addressOf(p.opts.Routes.Prefix, p.ref, p.wiki.PageURL(p.ref, pagePath), anchor))
 }
 
 // draftsQuery is what the address of the list of drafts asks for.
@@ -110,7 +124,7 @@ func (p *Page) draftsAddress() string {
 	if p.opts.Routes == nil {
 		return ""
 	}
-	return address(p.opts.Routes.Prefix, "", "/_index.md", "") + "?view=" + draftsQuery
+	return p.inRepo(address(p.opts.Routes.Prefix, "", "/_index.md", "")) + "?view=" + draftsQuery
 }
 
 // languagesQuery is what the address of the languages asks for.
@@ -122,7 +136,7 @@ func (p *Page) languagesAddress(ref files.Ref) string {
 	if p.opts.Routes == nil {
 		return ""
 	}
-	at := address(p.opts.Routes.Prefix, "", "/_index.md", "") + "?view=" + languagesQuery
+	at := p.inRepo(address(p.opts.Routes.Prefix, "", "/_index.md", "")) + "?view=" + languagesQuery
 	if ref != "" {
 		at += "&draft=" + url.QueryEscape(string(ref))
 	}
@@ -226,11 +240,29 @@ func (p *Page) give(address string) {
 // follow opens what an address names. The draft changes first, after the
 // question about unsaved text.
 func (p *Page) follow(pl place) {
+	if !p.repos.in {
+		p.repos.asked = func() { p.follow(pl) } // whether it names a repository is not known yet
+		return
+	}
+	p.followIn(p.repoOf(pl))
+}
+
+// followIn is follow once the repository is known.
+func (p *Page) followIn(pl place) {
+	if pl.repo != p.repos.name {
+		p.guard(func() {
+			p.leavePage()
+			p.changeRepo(pl.repo)
+			p.followIn(pl)
+		}, p.stayed)
+		return
+	}
 	if pl.drafts {
 		p.leavePage()
 		p.aside.wanted = pl.ref // "&draft=<id>": that draft's details are open
 		p.showDrafts(true)
 		p.loadDrafts()
+		p.countDrafts()
 		return
 	}
 	if pl.langs {
@@ -267,7 +299,7 @@ func (p *Page) stayed() {
 
 // here is the page and heading that the current address stands for.
 func (p *Page) here() place {
-	return place{ref: p.ref, href: p.atPath, anchor: p.atAnchor}
+	return place{repo: p.repos.name, ref: p.ref, href: p.atPath, anchor: p.atAnchor}
 }
 
 // leavePage remembers how far down the page in front is, for the way back to it.
@@ -317,6 +349,19 @@ func (p *Page) followHere(pl place) {
 			}
 		}
 		p.resolve(p.frontPage(), pl.href, pages, func(pagePath string, err error) {
+			var moved *wikifs.ElsewhereError
+			if errors.As(err, &moved) {
+				if to, ok := p.placeAt(moved.Address); ok && !pl.led {
+					to.led = true
+					if to.anchor == "" {
+						to.anchor = pl.anchor
+					}
+					p.follow(to) // under the address that was asked for, as an older form of it
+					return
+				}
+				show(guess, true)
+				return
+			}
 			if err != nil {
 				show(guess, errors.Is(err, fs.ErrNotExist))
 				return
@@ -324,6 +369,33 @@ func (p *Page) followHere(pl place) {
 			show(pagePath, false)
 		})
 	})
+}
+
+// placeAt reads a whole address, "#/...". ok is false for one of another page of the
+// application.
+func (p *Page) placeAt(address string) (pl place, ok bool) {
+	rest := strings.TrimPrefix(address, "#")
+	if r := p.opts.Routes; r != nil && r.Prefix != "" {
+		if rest, ok = strings.CutPrefix(rest, "/"+escapeSegment(r.Prefix)); !ok || rest != "" && !strings.HasPrefix(rest, "/") {
+			return place{}, false
+		}
+	}
+	return parsePlace(rest, false), true
+}
+
+// visit goes to an address of the application, as for a link.
+func (p *Page) visit(address string) {
+	switch r := p.nav.(type) {
+	case *soloRouter:
+		r.visit(address)
+	case hostRouter:
+		_ = r.Router.Go(address)
+	default:
+		if pl, ok := p.placeAt(address); ok {
+			pl.led = true
+			p.follow(pl)
+		}
+	}
 }
 
 // soloRouter moves between a wiki's own addresses, for an application with no

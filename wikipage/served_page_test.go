@@ -304,7 +304,7 @@ func listOfDrafts(t *testing.T, page string) {
 	if view() != first {
 		t.Error("the page was read again")
 	}
-	r.p.follow(place{drafts: true, ref: "d1"})
+	r.p.followIn(place{drafts: true, ref: "d1"})
 	r.until("the draft of an address", func() bool { mu.Lock(); defer mu.Unlock(); return slices.Contains(wanted, any("d1")) })
 	r.until("its page", func() bool { return view() != first && name() != nil && name().Text == "Spring" })
 	name().TriggerClick()

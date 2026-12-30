@@ -15,7 +15,9 @@ type Binding struct {
 	Endpoint string
 	Token    string
 	Viewer   Viewer
-	// Relay carries co-editing. Nil means drafts are edited alone.
+	// Relay carries co-editing. Nil means drafts are edited alone. In a wiki of several
+	// repositories it has to be a collab.GroupRelay, as gqlrelay's is: any other would
+	// send in no repository's group, so there drafts are edited alone too.
 	Relay collab.Relay
 }
 

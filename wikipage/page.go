@@ -32,6 +32,8 @@ import (
 //
 // **invariant:** ref, view, the write target, the explorer, the editable switch
 // and the co-editing channel change only in useRef, together.
+// **invariant:** wiki, and with it everything known of its pages and drafts, is one
+// repository's and changes only in useRepo.
 // **invariant:** posted is the only state another goroutine touches.
 type Page struct {
 	*core.BaseWidget
@@ -48,6 +50,8 @@ type Page struct {
 	ref     files.Ref         // the draft shown, "" for the published pages
 	wired   bool
 	started bool
+
+	repos reposState // the wiki's repositories, and which one shows (repos.go)
 
 	access    wikifs.Access
 	accessErr error
@@ -167,6 +171,8 @@ func New(opts Options) *Page {
 	}
 	p.listLanguages()
 	p.bar = newDraftBar(p)
+	p.repos.picker = newRepoPicker(p)
+	stamp(p.docs.ExplorerHeader(), p.repos.picker)
 	stamp(p.docs.Header(), p.bar)
 	p.docs.Header().SetVisible(true)
 	p.AddUnmountCancel(p.close)
@@ -347,27 +353,37 @@ func (p *Page) Find(query string) { p.openFind(query) }
 
 // connect binds a server and shows its published pages.
 func (p *Page) connect(b Binding) {
-	p.dropSigning()
 	p.dropChat() // it shows what the person before asked
 	p.bind = b
-	p.wiki = wikifs.New(b.Endpoint, b.Token)
+	p.store = omnifs.NewUploadsFS(gql.New(b.Endpoint, b.Token))
+	p.people, p.askMe = map[string]string{}, false
+	p.left = map[place]int{}
+	p.forgetRepos()
+	p.useRepo("")
+}
+
+// useRepo shows the published pages of one of the server's repositories: the one place
+// where the wiki changes. Open tabs close without a question, as in useRef.
+func (p *Page) useRepo(name string) {
+	p.dropSigning()
+	p.repos.name, p.general = name, nil
+	p.wiki = wikifs.New(p.bind.Endpoint, p.bind.Token)
+	p.wiki.SetRepo(name)
 	p.wiki.SetLanguage(p.wantedLanguage())
 	p.wiki.Refused().Subscribe(p.refused.Publish)
-	p.store = omnifs.NewUploadsFS(gql.New(b.Endpoint, b.Token))
 	p.access, p.accessErr, p.accessIn = wikifs.Access{}, nil, false
 	p.drafts, p.draftsErr, p.draftsIn, p.draftsSoon = nil, nil, false, false
 	p.created = map[files.Ref]bool{}
 	p.schema, p.groups = nil, nil
 	p.settled, p.saving = nil, map[string]int{}
 	p.timers, p.moves, p.waiting, p.bringing = nil, nil, nil, false
-	p.people, p.askMe = map[string]string{}, false
-	p.left = map[place]int{}
 	p.jobs = translating{mine: map[string]bool{}}
 	p.tongues.forget()
 	p.docs.DropReviews()
 	p.closeReviews()
 	p.syncDrafts()
 	p.useRef("")
+	p.syncRepos()
 }
 
 // start asks the server for everything the page shows, the first time it is
@@ -388,11 +404,11 @@ func (p *Page) start() {
 }
 
 func (p *Page) load() {
+	p.loadRepos() // which listens for changes, once it is known where
 	p.loadAccess()
 	p.loadDrafts()
 	p.loadSchema()
 	p.loadPages()
-	p.listen()
 	p.sync() // it says that it loads
 }
 
@@ -447,7 +463,7 @@ func (p *Page) applyMode() {
 	on := p.canEdit()
 	p.checks.Store(on)
 	if on {
-		p.docs.UseCollab(p.bind.Relay, gql.New(p.bind.Endpoint, p.bind.Token))
+		p.docs.UseCollab(p.relay(), gql.New(p.bind.Endpoint, p.bind.Token))
 	} else {
 		p.docs.UseCollab(nil, nil)
 	}
@@ -458,7 +474,12 @@ func (p *Page) applyMode() {
 
 // channel is the co-editing channel of a page: the draft, escaped so that it
 // holds no "/", then the page's path, which starts with one.
-func (p *Page) channel(pagePath string) string { return channelFor(p.ref, pagePath) }
+func (p *Page) channel(pagePath string) string {
+	if group := p.repoGroup(); group != "" {
+		return repoChannelFor(group, p.repos.name, p.ref, pagePath)
+	}
+	return channelFor(p.ref, pagePath)
+}
 
 func channelFor(ref files.Ref, pagePath string) string {
 	return "doc.wiki." + escapeSegment(string(ref)) + pagePath
@@ -546,6 +567,7 @@ func (p *Page) pageRow() *inputs.TreeNode {
 // refresh reads everything again: after a reconnect, and on request.
 func (p *Page) refresh() {
 	p.wiki.Refresh()
+	p.loadRepos()
 	p.loadAccess()
 	p.loadDrafts()
 	if p.schema == nil {
@@ -835,9 +857,14 @@ func (p *Page) followLink(from string, target core.LinkTarget) {
 
 // OpenHref opens the page an internal link names, written from the root: a
 // clean URL, a slug or a path, with a heading after "#". Before that "?draft=<id>" names
-// the draft to open it in; it asks about unsaved text first.
+// the draft to open it in; it asks about unsaved text first. In a wiki of several
+// repositories the link to a page of any but the first begins with the repository's
+// name, as the wiki's own tools and search write it.
 func (p *Page) OpenHref(href string) {
 	p.start()
+	if p.openInRepo(href) {
+		return
+	}
 	p.uncover()
 	if pl := parsePlace(href, false); pl.ref != "" {
 		if p.draftRow(pl.ref) == nil {
@@ -867,9 +894,12 @@ func (p *Page) openHrefFrom(from, href string) {
 			return
 		}
 		p.resolve(from, href, pages, func(pagePath string, err error) {
+			var moved *wikifs.ElsewhereError
 			switch {
 			case err == nil:
 				p.openPath(pagePath, anchor)
+			case errors.As(err, &moved):
+				p.visit(moved.Address)
 			case errors.Is(err, fs.ErrNotExist):
 				p.showMissing(guessPath(from, href))
 			default: // reading it says what is wrong
@@ -897,6 +927,7 @@ func (p *Page) poll() {
 		fn()
 	}
 	p.wiki.Poll()
+	p.pollRepos()
 	p.lookUpMe()
 	if n, c := p.docs.Narrow(), p.docs.HasComments(); p.bar != nil && (n != p.bar.narrow || c != p.bar.comments) {
 		if p.bar.comments = c; n != p.bar.narrow {

@@ -192,6 +192,12 @@ var Scenes = map[string]func(*Stage){
 		s.p.openChanges()
 		s.until(func() bool { return s.p.find("wiki-compare-box").IsVisible() })
 	},
+	"repos": func(s *Stage) {
+		s.page("", "/guides/setup.md")
+		if s.w < 600 {
+			s.p.docs.Show(docpage.PartFiles)
+		}
+	},
 	"find": func(s *Stage) {
 		s.page("", "/about.md")
 		s.p.Find("setup")
@@ -353,6 +359,10 @@ func Scene(name string, w, h int) *Page {
 			"books/crew.manifest":    "# On board\ntides.md\ndeck/ropes.md\n## Night\n$ deck/night.md\ndeck/watch.md\n# Safety\ndeck/fire.md\n",
 			"books/visitor.manifest": "tides.md\n",
 		}
+	}
+	if strings.HasPrefix(name, "repos") {
+		s.srv.AddRepo("yard", "The yard", "g2", map[string]string{"_index.md": sceneDoc("The yard", "Cranes and rails.")})
+		s.srv.AddRepo("runbooks", "Runbooks", "g3", map[string]string{"_index.md": sceneDoc("Runbooks", "What to do when.")})
 	}
 	s.p.Wire(Binding{Endpoint: s.srv.Endpoint(), Token: wikifake.Token, Viewer: Viewer{ID: "u1", Name: "Ada"}})
 	answer := make(chan struct{})

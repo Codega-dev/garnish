@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"example.com/garnish/internal/testwait"
 	"io"
 	"net"
 	"net/http"
@@ -16,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"example.com/garnish/internal/testwait"
 
 	"example.com/garnish/app/collab"
 	"example.com/garnish/app/server/gql"
@@ -333,7 +334,7 @@ func TestRelay_Refusals(t *testing.T) {
 func TestWire_DecodeEvent(t *testing.T) {
 	frame := `{"data":{"events":{"eventType":"doc/n.md","resourceType":"doc/n.md",` +
 		`"payload":{"kind":"presence","author":"uB"},"actorUserID":"u9","occurredAt":"2026-01-01T00:00:00Z"}}}`
-	ev, ok := decodeEvent(json.RawMessage(frame), "doc/n.md")
+	ev, ok := decodeEvent(json.RawMessage(frame), "doc/n.md", "")
 	if !ok {
 		t.Fatalf("good frame dropped")
 	}
@@ -347,8 +348,45 @@ func TestWire_DecodeEvent(t *testing.T) {
 		`{"data":{"nope":{}}}`,
 		`{}`,
 	} {
-		if _, ok := decodeEvent(json.RawMessage(bad), "doc/n.md"); ok {
+		if _, ok := decodeEvent(json.RawMessage(bad), "doc/n.md", ""); ok {
 			t.Errorf("accepted %s", bad)
+		}
+	}
+}
+
+// A relay for a group publishes for it, and takes nothing that was published on the
+// same channel for another.
+func TestRelay_ForGroup(t *testing.T) {
+	var vars map[string]any
+	var query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Query     string
+			Variables map[string]any
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		query, vars = req.Query, req.Variables
+		_, _ = w.Write([]byte(`{"data":{"publish":true}}`))
+	}))
+	defer srv.Close()
+	everywhere := &Relay{Exec: gql.New(srv.URL, "k"), Endpoint: srv.URL, APIKey: "k"}
+	relay := everywhere.ForGroup("g1").(*Relay)
+	if err := relay.Publish(context.Background(), "doc.x", nil); err != nil {
+		t.Fatal(err)
+	}
+	if vars["group"] != "g1" || !strings.Contains(query, "groupID: $group") {
+		t.Errorf("published %q with %v", query, vars)
+	}
+	if everywhere.GroupID != "" {
+		t.Error("the relay it came from changed")
+	}
+	if !strings.Contains(docEventsQuery("doc.x"), "groupID") {
+		t.Error("the subscription does not ask for the group")
+	}
+	for group, want := range map[string]bool{"g1": true, "g2": false, "": false} {
+		frame := `{"data":{"events":{"eventType":"doc.x","resourceType":"doc.x","groupID":"` + group + `","payload":{"kind":"op"}}}}`
+		if _, ok := decodeEvent(json.RawMessage(frame), "doc.x", relay.GroupID); ok != want {
+			t.Errorf("an event for the group %q is taken: %v", group, ok)
 		}
 	}
 }

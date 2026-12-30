@@ -227,3 +227,19 @@ func TestTheEventComesBeforeTheAnswer(t *testing.T) {
 		t.Errorf("the bar says %q", r.text("wiki-status"))
 	}
 }
+
+func newMemRelay(who string) memRelay {
+	return memRelay{mu: &sync.Mutex{}, subs: map[string][]func(collab.Event){}, who: who}
+}
+
+// groupRelay is a memRelay with groups.
+type groupRelay struct {
+	memRelay
+	group string
+}
+
+func (g groupRelay) ForGroup(id string) collab.Relay { g.group = id; return g }
+
+func (g groupRelay) Watch(ctx context.Context, channel string, onEvent func(collab.Event), onConnect, onDisconnect func()) error {
+	return g.memRelay.Watch(ctx, "for "+g.group+": "+channel, onEvent, onConnect, onDisconnect)
+}

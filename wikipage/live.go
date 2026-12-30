@@ -73,9 +73,12 @@ func (p *Page) listen() {
 		})
 	}
 	lost()
-	url, token := gqlws.Endpoint(p.bind.Endpoint), p.bind.Token
+	url, token, doc := gqlws.Endpoint(p.bind.Endpoint), p.bind.Token, wikifs.ChangeSubscription
+	if p.repoGroup() != "" {
+		doc = wikifs.RepoChangeSubscription
+	}
 	go func() {
-		err := gqlws.WatchChannel(ctx, url, token, wikifs.ChangeSubscription,
+		err := gqlws.WatchChannel(ctx, url, token, doc,
 			func(raw json.RawMessage) {
 				if c, ok := wikifs.DecodeChange(raw); ok {
 					here(func() {
@@ -135,6 +138,10 @@ func (p *Page) lookAgain(file string) {
 
 // serverChanged takes one change event.
 func (p *Page) serverChanged(c wikifs.Change) {
+	if c.Repo != p.repos.name {
+		p.countSoon(c.Repo)
+		return
+	}
 	p.wiki.ServerChanged(c)
 	p.soonDrafts()
 	p.tongues.changed(c.Draft)

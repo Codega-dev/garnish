@@ -432,6 +432,8 @@ func shotTable() []shot {
 		shot{name: "wikipage-not-translated-dark", w: 1180, h: 760, dark: true, make: wikiScene("not-translated", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-not-translated-phone", w: 390, h: 844, make: wikiScene("not-translated", 390, 844), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-not-translated-phone-dark", w: 390, h: 844, dark: true, make: wikiScene("not-translated", 390, 844), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-repos", w: 1180, h: 760, make: wikiScene("repos", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-repos-phone", w: 390, h: 844, make: wikiScene("repos", 390, 844), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-history-version", w: 1180, h: 760, make: wikiScene("history-version", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-history-version-dark", w: 1180, h: 760, dark: true, make: wikiScene("history-version", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-history-version-phone", w: 390, h: 844, make: wikiScene("history-version", 390, 844), overlay: wikipage.SceneOverlay},

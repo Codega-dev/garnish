@@ -249,6 +249,33 @@ A publish that the server holds because a guide's own page does not say what cha
 ([omni's setting](../../../../omni/docs/kb/plugins/wiki/wiki.md#guide-files)) lists those
 pages in the bar, and can go on without.
 
+## Several repositories
+
+A wiki plugin may show several repositories, each with people of its own
+([omni's rules](../../../../omni/docs/kb/plugins/wiki/wiki.md#several-repositories)). The
+page asks for them with `wiki.repos` (`repos.go`) and shows one at a time:
+
+- **The picker** above the list of pages names the repository and offers the others the
+  person may read. With one there is no picker, and a server from before `wiki.repos` has
+  one.
+- **Switching** asks about unsaved text first, leaves the draft and the tabs behind, and
+  opens the front page of the other. What a person may do, the languages, the drafts and
+  the co-editing are the other's from then on. The conversation with "Ask the wiki" stays.
+- **The list of drafts** has a tab for each repository of the picker, with the number of its
+  drafts.
+- **Addresses** of the first repository are as in a wiki of one. Those of another start
+  with its name: `#/runbooks/guides/setup/`. A page links to another repository with such
+  an address, and `OpenHref` takes it as `/runbooks/guides/setup/`. Links without a name
+  stay in their repository, so pages move from a wiki of one unchanged.
+- A person who may not read the first starts in the first that they may read.
+
+A host uses `Repos`, `Repo`, `OpenRepo` and, for a Drafts button that is right wherever
+the person is, `MayEdit`.
+
+- **invariant:** every call of the backend names the repository it was made for
+  (`WikiFS.SetRepo`), so an answer that comes after a switch is never taken for the
+  other's, and no save goes to another repository than the text came from.
+
 ## Drafts
 
 Published pages are read only. Edit asks for a draft to open or a new one.
@@ -258,7 +285,7 @@ text. After a publish or a discard the published pages show again and the
 draft's tabs are closed.
 
 "Drafts…" shows the open drafts in the place of the pages: the plugin's page `draft_list`,
-below a heading with New draft (`drafts_list.go`). There a
+below a heading with New draft and the choice of a repository (`drafts_list.go`). There a
 draft is opened, at a page it changes: the one that was in front if it is one of them, else
 the first. Publish opens its dialog, Discard asks first, and both stay in the list. A
 publication that is refused leads to the page, whose bar has the reasons. Renaming keeps the
@@ -451,7 +478,8 @@ page's. The list of drafts is `#/?view=drafts` (`#/wiki/?view=drafts`), the lang
 `?view=languages`: a "?" in the name
 of a page is escaped, so none can have that address. `#/?view=drafts&draft=<id>` opens the list
 with the details of that draft. Without a prefix the wiki owns all of them. `#/wiki/<slug>` works either
-way. An address that leads nowhere says so, and offers to find or create a page.
+way. An address or a link that the wiki's `_redirects` lead into another repository opens
+the page there. An address that leads nowhere says so, and offers to find or create a page.
 
 ## Signing
 

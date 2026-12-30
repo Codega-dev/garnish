@@ -71,6 +71,7 @@ func TestRealWiki(t *testing.T) {
 		{"omni restarts", (*story).restarts},
 		{"signing out and in", (*story).signsOutAndIn},
 		{"a second language and a guide", (*story).speaks}, // the wiki is another one after it
+		{"a second repository", (*story).addsARepository},  // and another again
 	} {
 		if !t.Run(step.name, func(t *testing.T) { s.at(t); step.do(s) }) {
 			t.Fatal("the later steps need this one") // each builds on the one before

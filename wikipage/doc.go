@@ -25,7 +25,7 @@
 //
 // In the place of the pages show:
 //
-//   - "draft_list", below the heading of the drafts. Its
+//   - "draft_list", below the heading of the drafts and the choice of a repository. Its
 //     "draft" is the one that an address asks for, and it hears wiki.changed and
 //     wiki.draft.changed after any change to the drafts or to what is published.
 //   - "languages", below a heading where the person chooses the "draft" that it is about.

@@ -33,6 +33,7 @@ func (p *Page) syncDrafts() {
 	state.SetHint(hint)
 	state.SetAction(action, "")
 	state.SetVisible(!served)
+	p.syncRepoTabs()
 	p.missWanted()
 }
 
@@ -53,6 +54,7 @@ func (p *Page) OpenDrafts() {
 	}
 	p.give(p.draftsAddress())
 	p.loadDrafts()
+	p.countDrafts()
 }
 
 // DraftsShown reports whether the list of drafts is in the place of the pages.

@@ -46,6 +46,11 @@ func (page *Page) Build() {
 	wiki_drafts_title.Typography = theme.UITextStyleHeadline
 	wiki_drafts_head.AddChild(wiki_drafts_title)
 	wiki_drafts.AddChild(wiki_drafts_head)
+	wiki_drafts_repos := inputs.NewTabView("wiki-drafts-repos")
+	wiki_drafts_repos.SetVisible(false)
+	wiki_drafts_repos.Inline = true
+	wiki_drafts_repos.SetStretch(1, 0)
+	wiki_drafts.AddChild(wiki_drafts_repos)
 	wiki_drafts_rule := inputs.NewSeparator("wiki-drafts-rule")
 	wiki_drafts.AddChild(wiki_drafts_rule)
 	wiki_drafts_state := inputs.NewEmptyState("wiki-drafts-state")
@@ -317,6 +322,7 @@ func (page *Page) Build() {
 
 	// Wires
 	wiki_drafts_back.SubscribeClicked(func() { page.closeDrafts() })
+	wiki_drafts_repos.SubscribeTabChanged(func(v int) { page.draftsRepoPicked(v) })
 	wiki_drafts_state.SubscribeActionClicked(func() { page.draftsAction() })
 	wiki_chat_close.SubscribeClicked(func() { page.toggleChat() })
 	wiki_new_title.SubscribeSubmitted(func() { page.createPage() })
