@@ -196,3 +196,18 @@ func TestAnswerSheet_Files(t *testing.T) {
 		t.Errorf("%d rows are left", len(r.sheet().jobs))
 	}
 }
+
+// What was typed just before the repository changes is kept for the one it was typed in.
+func TestAnswerSheet_KeptWhenTheRepositoryChanges(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) { answering(s); yard()(s) }})
+	r.openSheet()
+	r.row0(0).input("wiki-row-question").SetText("What comes first?")
+	key := r.sheet().key()
+	r.pickRepo("yard")
+	r.until("the yard", func() bool { return r.p.Repo() == "yard" })
+	contains(t, "kept", r.p.remembered().Get(key), "What comes first?")
+	r.openSheet()
+	if got := r.sheet().jobs[0].Question; got != "" {
+		t.Errorf("the yard's sheet has %q", got)
+	}
+}

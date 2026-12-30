@@ -36,9 +36,9 @@ type AnswerSheet struct {
 	scope   searchAsk
 	offered []wikifs.Guide
 
-	asked, done int  // since the sheet was last idle
-	loaded      bool // from the last time
-	saving      bool // soon
+	asked, done int    // since the sheet was last idle
+	loaded      bool   // from the last time
+	saving      string // the key it is kept under soon, "" with nothing to keep
 }
 
 // answerJob is a row with how its answer is doing.
@@ -84,9 +84,11 @@ func (p *Page) OpenAnswers() {
 	p.give(p.searchAddress(p.search.ask))
 }
 
-// connected drops the sheet: another person, or another server.
+// connected drops the sheet: another person, server or repository. What changed last is
+// kept first, for those it belongs to.
 func (s *AnswerSheet) connected() {
-	s.jobs, s.style, s.scope, s.loaded, s.saving = nil, "", searchAsk{}, false, false
+	s.keep()
+	s.jobs, s.style, s.scope, s.loaded = nil, "", searchAsk{}, false
 	s.rows.SetAll(nil)
 	s.shown = map[int]*AnswerRow{}
 	s.asked, s.done = 0, 0
@@ -490,31 +492,35 @@ func (s *AnswerSheet) restore() {
 
 // changed keeps the sheet, soon.
 func (s *AnswerSheet) changed() {
-	if s.saving || s.view == nil || !s.loaded {
+	if s.saving != "" || s.view == nil || !s.loaded {
 		return
 	}
-	s.saving = true
-	key := s.key()
-	s.view.page.after(sheetSaveAfter, func() {
-		if !s.saving || key == "" || key != s.key() {
-			return
+	if s.saving = s.key(); s.saving != "" {
+		s.view.page.after(sheetSaveAfter, s.keep)
+	}
+}
+
+// keep writes what changed to the device, if anything did.
+func (s *AnswerSheet) keep() {
+	key := s.saving
+	if key == "" {
+		return
+	}
+	s.saving = ""
+	kept := keptSheet{Style: s.style}
+	for _, j := range s.jobs {
+		if j.Question != "" || j.Answer != "" {
+			kept.Rows = append(kept.Rows, j.sheetRow)
 		}
-		s.saving = false
-		kept := keptSheet{Style: s.style}
-		for _, j := range s.jobs {
-			if j.Question != "" || j.Answer != "" {
-				kept.Rows = append(kept.Rows, j.sheetRow)
-			}
-		}
-		text := ""
-		if len(kept.Rows) > 0 || kept.Style != "" {
-			raw, _ := json.Marshal(kept) // strings and booleans
-			text = string(raw)
-		}
-		if err := s.view.page.remembered().Set(key, text); err != nil {
-			s.view.page.opts.Notify.Warning(sheetTopic, "The sheet is not kept for the next time, so save it as a file: "+err.Error())
-		}
-	})
+	}
+	text := ""
+	if len(kept.Rows) > 0 || kept.Style != "" {
+		raw, _ := json.Marshal(kept) // strings and booleans
+		text = string(raw)
+	}
+	if err := s.view.page.remembered().Set(key, text); err != nil {
+		s.view.page.opts.Notify.Warning(sheetTopic, "The sheet is not kept for the next time, so save it as a file: "+err.Error())
+	}
 }
 
 // rowIndex is what a row of a list of indexes stands for, -1 for none.
