@@ -49,7 +49,7 @@ func (s *scope) then(w Wire, row *inputs.RowActivated, answer json.RawMessage) {
 		s.reply = columns
 		args := s.args(step.Args, row)
 		s.reply = nil
-		s.do(Wire{SenderID: w.SenderID, Command: step.Command}, args, row)
+		s.do(Wire{SenderID: w.SenderID, Signal: w.Signal, Command: step.Command}, args, row)
 	}
 }
 

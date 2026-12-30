@@ -111,7 +111,9 @@ goroutine of the user interface. The server decides whether the person may call 
 - **An answer as a file**: the command `save` gives the person a file with a `name`, from `text`
   or, for one that is no text, from `data` in base64. It follows a handler:
   `"Command": "tasks.file", "Then": [{"Command": "save", "Args": [{"Name": "name", "Answer": "name"}, {"Name": "text", "Answer": "csv"}]}]`
-  The host makes the name one that every system can have, without folders.
+  The host makes the name one that every system can have, without folders. As a file is asked for,
+  one is given after a press only, never after a `…Changed` signal, which also comes when a list
+  selects its first row.
 - **`Menu`** has the person choose
   what a wire does; an entry is there `When` its argument holds something, and one without a
   command is a line to read.

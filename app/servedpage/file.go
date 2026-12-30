@@ -6,7 +6,23 @@ import (
 )
 
 // A page can have the person choose a file for one of its owner's handlers (Arg.File). The
-// host asks, every time, and gives nothing but the file that they chose.
+// host asks, every time, and gives nothing but the file that they chose. The command "save"
+// gives them one.
+//
+// **invariant:** both come of a press: of the wire's signal, or of the answer to its command.
+
+// pressed reports whether the signal of w is always something that the person pressed. The
+// others come also when a page fills itself: a list selects its first row, or loses the one
+// that was selected.
+func (w Wire) pressed() bool { return !strings.HasSuffix(w.Signal, "Changed") }
+
+// noSave is why w gives the person no file, "" when it does or its command is another.
+func (w Wire) noSave() string {
+	if w.Command != "save" || w.pressed() {
+		return ""
+	}
+	return "a file is given after a press, and not after " + w.Signal
+}
 
 // file is the argument of w that is a file, and why it will never be there, "" when it can. at
 // is negative when w has none.
@@ -22,7 +38,7 @@ func (s *scope) file(w Wire) (at int, why string) {
 			why = "this application cannot ask for a file"
 		case !ownedBy(w.Command, s.o.Owner):
 			why = "a file is for a handler, and not for " + w.Command
-		case w.Wait > 0 || strings.HasSuffix(w.Signal, "Changed"):
+		case w.Wait > 0 || !w.pressed():
 			why = "a file is asked for after a press, and not after " + w.Signal
 		}
 		at = i

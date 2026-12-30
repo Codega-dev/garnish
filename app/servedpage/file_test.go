@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -98,4 +99,105 @@ func TestAFileThatNobodyGets(t *testing.T) {
 	}
 	r.click("file")
 	r.want("an application without a dialog", len(r.calls), 0)
+}
+
+// savePage has a list that selects its first row, a field and a button, and wire on one of them.
+func savePage(wire string) string {
+	return `package views
+
+type Keep struct{}
+
+func (keep *Keep) Build() {
+	list := inputs.NewTree("list")
+	keep.AddChild(list)
+	find := inputs.NewTextInput("find")
+	keep.AddChild(find)
+	file := inputs.NewButton("file", "Save")
+	keep.AddChild(file)
+}
+
+const KeepBindings = ` + "`" + `{"Lists": [{"Target": "list", "Handler": "tasks.list", "On": ["tasks"], "SelectFirst": true}], "Wires": [` + wire + `]}` + "`"
+}
+
+const saveArgs = `"Args": [{"Name": "name", "Value": "list.csv"}, {"Name": "text", "Value": "a"}]`
+
+// A page that fills itself gives no file: not when it opens, nor when it is asked again, by the
+// clock or for a message of the server's, nor for what is typed.
+func TestNoFileWithoutAPress(t *testing.T) {
+	for _, wire := range []string{
+		`{"SenderID": "list", "Signal": "SelectionChanged", "Command": "save", ` + saveArgs + `}`,
+		`{"SenderID": "list", "Signal": "SelectionChanged", "Command": "tasks.file", "Then": [{"Command": "save", ` + saveArgs + `}]}`,
+		`{"SenderID": "find", "Signal": "Changed", "Command": "save", ` + saveArgs + `}`,
+		`{"SenderID": "find", "Signal": "Changed", "Wait": 300, "Command": "tasks.file", "Then": [{"Command": "save", ` + saveArgs + `}]}`,
+	} {
+		after, saved, chosen := tickAt(t), 0, 0
+		var heard func()
+		r := openWith(t, savePage(wire), func(o *Options) {
+			o.Commands["save"] = func(Args) { saved++ }
+			o.Subscribe = func(_ string, run func()) func() { heard = run; return func() {} }
+		})
+		if gaps := strings.Join(r.Gaps(), "\n"); !strings.Contains(gaps, "after a press") {
+			t.Errorf("%s: gaps %q", wire, gaps)
+		}
+		core.FindByID(r.View, "list").(*inputs.Tree).SubscribeSelectionChanged(func(*inputs.TreeNode) { chosen++ })
+		// answer has the list be full and empty in turn, so that it selects its first row anew.
+		full := false
+		answer := func() {
+			for len(r.calls) > 0 {
+				c := r.calls[0]
+				r.calls = r.calls[1:]
+				if c.handler != "tasks.list" {
+					c.done(json.RawMessage(`{}`), nil)
+					continue
+				}
+				rows := `[]`
+				if full = !full; full {
+					rows = `[{"key":"a","label":"a"}]`
+				}
+				c.done(json.RawMessage(`{"again":1,"rows":`+rows+`}`), nil)
+			}
+			r.frame()
+		}
+		answer()
+		for i := range 4 {
+			after(time.Duration(i+1) * 2 * time.Second)
+			r.frame()
+			answer()
+			heard()
+			answer()
+			r.Refresh()
+			answer()
+			core.FindByID(r.View, "find").(*inputs.TextInput).SetText(strings.Repeat("a", i+1))
+			r.frame()
+			answer()
+		}
+		if chosen < 4 {
+			t.Errorf("the list selected a row %d times", chosen)
+		}
+		r.want(wire+": saved", saved, 0)
+	}
+}
+
+func TestAFileAfterAPress(t *testing.T) {
+	for _, wire := range []string{
+		`{"SenderID": "file", "Signal": "Clicked", "Command": "save", ` + saveArgs + `}`,
+		`{"SenderID": "file", "Signal": "Clicked", "Command": "tasks.file", "Then": [{"Command": "save", ` + saveArgs + `}]}`,
+		`{"SenderID": "file", "Signal": "Clicked", "Command": "save", "Confirm": {"Title": "Save it?"}, ` + saveArgs + `}`,
+	} {
+		var saved []Args
+		r := openWith(t, savePage(wire), func(o *Options) {
+			o.Commands["save"] = func(a Args) { saved = append(saved, a) }
+			o.Subscribe = func(string, func()) func() { return func() {} }
+		})
+		r.want(wire+": gaps", r.Gaps(), []string(nil))
+		r.next("tasks.list").done(json.RawMessage(`{"rows":[]}`), nil)
+		r.click("file")
+		if r.yes != nil {
+			r.yes()
+		}
+		for _, c := range r.calls {
+			c.done(json.RawMessage(`{}`), nil)
+		}
+		r.want(wire, saved, []Args{{"name": "list.csv", "text": "a"}})
+	}
 }

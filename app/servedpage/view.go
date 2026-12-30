@@ -34,7 +34,7 @@ func (a Args) Text(name string) string { return text(a[name]) }
 //	message  shows "text"
 //	copy     puts "text" on the clipboard
 //	save     gives the person a file: its "name", and what is in it as "text", or as "data"
-//	         in base64
+//	         in base64. It runs after a press only, or after what a handler answered to one
 //
 // The page has some of its own. Their arguments without a name are ids of widgets:
 // "refresh" asks these lists again, or without ids all. Its arguments with a name go to the
@@ -323,6 +323,9 @@ func (s *scope) checkCommand(w Wire) {
 		if s.o.Commands[step.Command] == nil && !pageCommands[step.Command] && !ownedBy(step.Command, s.o.Owner) {
 			s.gap(fmt.Sprintf("%s: this application has no command %q", w.SenderID, step.Command))
 		}
+		if why := (Wire{Signal: w.Signal, Command: step.Command}).noSave(); why != "" {
+			s.gap(w.SenderID + ": " + why)
+		}
 		s.checkArgs(step.Args)
 	}
 	if _, why := s.file(w); why != "" {
@@ -384,6 +387,7 @@ func (s *scope) do(w Wire, args Args, row *inputs.RowActivated) {
 		return
 	}
 	switch host := s.o.Commands[w.Command]; {
+	case w.noSave() != "": // a gap
 	case host != nil:
 		host(args)
 	case w.Command == "refresh":

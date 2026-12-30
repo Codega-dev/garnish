@@ -37,6 +37,7 @@
 // decide, on every call.
 // **invariant:** a page gets a file only from the person, who chooses it each time in the
 // host's dialog, and only for a handler of its owner.
+// **invariant:** a page gives the person a file only after a press, or after the answer to one.
 // **invariant:** no package of the designer is reached from here (garnish's
 // conformance test of lean packages).
 package servedpage
