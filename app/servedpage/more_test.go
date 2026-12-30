@@ -107,6 +107,24 @@ func TestATableOfTheHandlers(t *testing.T) {
 	r.want("and no more", len(r.calls), 0)
 }
 
+// One question that fails does not end the following of what runs.
+func TestWhatRunsIsFollowedOverAFailure(t *testing.T) {
+	after := tickAt(t)
+	r := open(t, tablePage)
+	r.next("tasks.list").done(json.RawMessage(week), nil)
+	after(3 * time.Second)
+	r.frame()
+	r.next("tasks.list").done(nil, errors.New("the line is cut"))
+	r.frame()
+	r.want("not at once", len(r.calls), 0)
+	after(6 * time.Second)
+	r.frame()
+	r.next("tasks.list").done(json.RawMessage(`{"rows":[]}`), nil)
+	after(time.Minute)
+	r.frame()
+	r.want("and no more", len(r.calls), 0)
+}
+
 func TestTypingAsksOnce(t *testing.T) {
 	after := tickAt(t)
 	r := open(t, tablePage)

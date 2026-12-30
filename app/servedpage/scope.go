@@ -55,6 +55,7 @@ type list struct {
 	size   int  // of a growing one, the rows to show
 	last   Args // what a growing one was asked for
 	quiet  bool // it is asked for more of the same
+	every  int  // the Answer.Again of its last answer
 }
 
 func newScope(v *View, outer *scope, card string, in core.Widget, row *inputs.RowActivated) *scope {
@@ -236,6 +237,10 @@ func (s *scope) ask(it *list, window map[string]any, done func(Answer, error)) {
 			if tree, ok := it.at.(*inputs.Tree); ok {
 				setColumns(tree, a.Columns)
 			}
+			if err != nil {
+				a.Again = it.every // what runs goes on, whatever became of one question
+			}
+			it.every = a.Again
 			s.soon(it, a)
 		}
 		if err == nil && it.asking == asked {

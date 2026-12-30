@@ -91,7 +91,7 @@ goroutine of the user interface. The server decides whether the person may call 
   signal `RowAction` is a click on one, with the cell's fields before the row's.
 - **What runs** on the server is followed with `again`, the seconds after which the list is
   asked again. A list whose answer is the same stands still, and rows that the person opened or
-  closed stay so. It stops with the answer that leaves `again` out, and while the page is not on
+  closed stay so. It stops with the answer that leaves `again` out, not with a question that failed, and while the page is not on
   the screen.
 - **`Wait`** on a wire holds it until nothing more came for so many milliseconds, for a field
   that is typed in. **`Menu`** has the person choose
