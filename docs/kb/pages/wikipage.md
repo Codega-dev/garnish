@@ -58,7 +58,7 @@ where the person is.
 | `ServedView` | draws the plugin's own screen of a draft's signatures | the page's own, with the same ids and commands |
 | `SigningProof` | has the person sign in again and answers the proof (`signin.Prove`) | Sign is off and says why |
 | `App` | the name under which a person's choices are kept (`app/userstore`) | "garnish" |
-| `SaveFile` | keeps a PDF or a data file | a save dialog, or a download in the browser |
+| `SaveFile` | keeps a PDF or a data file | a folder to choose, or a download in the browser (`app/savefile`) |
 | `AsSite` | published pages are read as on a web site ([As a web site](#as-a-web-site)) | the bar and the tabs of a draft |
 | `ConfigureExplorer`, `ConfigureMarkdown` | the look of the list of pages and of a page's editor ([Its look](#its-look)) | garnish's own |
 | `Labels` | the words above the list, on its first row and where no page is open | Pages, Home, a hint |

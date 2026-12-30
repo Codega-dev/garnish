@@ -1,19 +1,22 @@
 //go:build js
 
-package wikipage
+package savefile
 
 import (
-	"cmp"
-	"mime"
-	"path"
 	"syscall/js"
+
+	"github.com/ricochet2200/glimmer/core"
 )
 
-// saveFile has the browser download a file.
-func (p *Page) saveFile(name string, data []byte, done func(error)) {
+// Save has the browser download data as the file name (see Name). done has that name, at once:
+// where the file goes, and what it is called where there is one of that name, is the browser's.
+func Save(_ core.Widget, name string, data []byte, done func(as string, err error)) {
+	name = Name(name)
 	bytes := js.Global().Get("Uint8Array").New(len(data))
 	js.CopyBytesToJS(bytes, data)
-	blob := js.Global().Get("Blob").New([]any{bytes}, map[string]any{"type": cmp.Or(mime.TypeByExtension(path.Ext(name)), "application/octet-stream")})
+	// Never the type of its ending: a browser that showed it in place of saving it would run a
+	// page in it as one of the application's.
+	blob := js.Global().Get("Blob").New([]any{bytes}, map[string]any{"type": "application/octet-stream"})
 	urls := js.Global().Get("URL")
 	url := urls.Call("createObjectURL", blob)
 	doc := js.Global().Get("document")
@@ -31,5 +34,5 @@ func (p *Page) saveFile(name string, data []byte, done func(error)) {
 		return nil
 	})
 	js.Global().Call("setTimeout", revoke, 10_000)
-	done(nil)
+	done(name, nil)
 }

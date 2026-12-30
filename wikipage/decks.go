@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/garnish/app/pickfile"
 	"example.com/garnish/app/wikifs"
 	"example.com/garnish/docpage"
 	"github.com/ricochet2200/glimmer/canvas"
@@ -69,7 +70,8 @@ func (p *Page) addDeckPicture(file string, ed *editors.Editor, stage *slideedit.
 
 // pickDeckPicture asks for the file of a picture.
 func (p *Page) pickDeckPicture(file string, ed *editors.Editor, stage *slideedit.DeckEditor, at slideedit.PictureSlot) {
-	p.openFile([]string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}, func(name string, data []byte, err error) {
+	ask := pickfile.Ask{Title: "Open a picture", Endings: []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}, Most: maxUpload}
+	pickfile.Read(p, ask, p.post, func(name string, data []byte, err error) {
 		if err != nil {
 			p.opts.Notify.Error(imageTopic(file), "The picture was not added: "+plain(err)+".")
 			return

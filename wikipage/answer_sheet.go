@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/garnish/app/pickfile"
 	"example.com/garnish/app/wikifs"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
@@ -382,7 +383,7 @@ const sheetTopic = "wiki-sheet"
 
 func (s *AnswerSheet) upload() {
 	p := s.view.page
-	p.openFile([]string{".csv"}, func(name string, content []byte, err error) {
+	pickfile.Read(p, pickfile.Ask{Title: "Open a list of questions", Endings: []string{".csv"}, Most: maxUpload}, p.post, func(name string, content []byte, err error) {
 		var rows []sheetRow
 		if err == nil {
 			rows, err = readSheet(content, ',')
@@ -450,16 +451,12 @@ func (s *AnswerSheet) download() {
 		}
 		return p.inRepo(address(p.opts.Routes.Prefix, "", src.Path, src.Anchor))
 	})
-	save := p.opts.SaveFile
-	if save == nil {
-		save = p.saveFile
-	}
-	save("answers.csv", data, func(err error) {
+	p.save("answers.csv", data, func(as string, err error) {
 		if err != nil {
 			p.opts.Notify.Error(sheetTopic, "The answers were not saved: "+err.Error())
 			return
 		}
-		p.opts.Notify.Success(sheetTopic, "Saved answers.csv")
+		p.opts.Notify.Success(sheetTopic, "Saved "+as)
 	})
 }
 

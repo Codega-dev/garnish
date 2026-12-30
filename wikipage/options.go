@@ -55,8 +55,8 @@ type Options struct {
 	// App names the application, in lower case: what a person chose is kept under it
 	// (app/userstore). "" is "garnish".
 	App string
-	// SaveFile stores a file the person asked for. Nil asks where to save it on
-	// the desktop and downloads it in the browser.
+	// SaveFile stores a file the person asked for. Nil asks for the folder on the
+	// desktop and downloads it in the browser (app/savefile).
 	SaveFile func(name string, data []byte, done func(error))
 	// AsSite has published pages read as on a web site, for an application whose people
 	// read more than they write: one page at a time, without tabs, and above it buttons

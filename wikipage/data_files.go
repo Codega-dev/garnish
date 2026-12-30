@@ -10,6 +10,7 @@ import (
 	"path"
 	"strings"
 
+	"example.com/garnish/app/savefile"
 	"example.com/garnish/app/wikifs"
 	"example.com/garnish/docpage"
 	"github.com/ricochet2200/glimmer/core"
@@ -139,19 +140,24 @@ func (p *Page) download(from, href string) {
 
 // keepFile stores a file the person asked for. what names it in a message about a failure.
 func (p *Page) keepFile(topic, what, name string, data []byte) {
-	name = strings.NewReplacer("/", "-", "\\", "-", ":", "-").Replace(name)
-	save := p.opts.SaveFile
-	if save == nil {
-		save = p.saveFile
-	}
 	p.opts.Notify.Clear(topic)
-	save(name, data, func(err error) {
+	p.save(name, data, func(as string, err error) {
 		if err != nil {
 			p.opts.Notify.Error(topic, what+" was not saved: "+err.Error())
 			return
 		}
-		p.opts.Notify.Success(topic, "Saved "+name)
+		p.opts.Notify.Success(topic, "Saved "+as)
 	})
+}
+
+// save gives the person a file (Options.SaveFile). done has what it is called.
+func (p *Page) save(name string, data []byte, done func(as string, err error)) {
+	if p.opts.SaveFile == nil {
+		savefile.Save(p, name, data, done)
+		return
+	}
+	name = savefile.Name(name)
+	p.opts.SaveFile(name, data, func(err error) { done(name, err) })
 }
 
 // saveOver saves the text of a data file in place of what somebody else saved meanwhile,
