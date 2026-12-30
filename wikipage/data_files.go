@@ -22,6 +22,13 @@ import (
 // dataTopic is the topic of messages about downloading a data file.
 const dataTopic = "wiki-data-file"
 
+// openers are what opens the files that are no pages: guides and data files.
+func (p *Page) openers() map[string]docpage.Opener {
+	out := p.dataOpeners()
+	out[".manifest"] = p.openGuide
+	return out
+}
+
 // dataOpeners open data files as plain text below a bar with Save, Undo and Redo.
 func (p *Page) dataOpeners() map[string]docpage.Opener {
 	open := func(d *docpage.Page, id, file, src string) (core.Widget, *editors.Editor) {

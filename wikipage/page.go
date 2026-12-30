@@ -109,6 +109,7 @@ type Page struct {
 	newDeck bool   // it creates a presentation
 	review  reviewDialogs
 	aside   draftAside
+	guides  guideDialogs
 	printed wikifs.Printed // of the page that asks what of it to print
 	chat    core.Widget
 	phone   phone
@@ -165,7 +166,9 @@ func New(opts Options) *Page {
 			p.docs = d
 		}
 	}
-	for _, c := range core.FindByID(p, "wiki-dialogs").Children() {
+	own := core.FindByID(p, "wiki-guide-dialogs").(*GuideDialogs)
+	own.page = p
+	for _, c := range append(slices.Clone(core.FindByID(p, "wiki-dialogs").Children()), own.Children()...) {
 		if d, ok := c.(*dialogs.Dialog); ok {
 			p.modals = append(p.modals, d)
 		}
@@ -265,7 +268,7 @@ func (p *Page) Wire(b Binding) {
 		AuthorName:        p.personName,
 		OnReviewStatus:    p.sync,
 		OnDirty:           func(string) { p.sync() }, // errorsText
-		Openers:           p.dataOpeners(),
+		Openers:           p.openers(),
 		BeforeSave:        p.beforeSave,
 		TabTitle:          p.PageTitle,
 		Labels: docpage.Labels{
@@ -386,6 +389,7 @@ func (p *Page) useRepo(name string) {
 	p.tongues.forget()
 	p.docs.DropReviews()
 	p.closeReviews()
+	p.guides = guideDialogs{}
 	p.syncDrafts()
 	p.useRef("")
 	p.syncRepos()
@@ -590,6 +594,9 @@ func (p *Page) pages() []wikifs.Page {
 
 // PageTitle is a page's title, or for a page neither listed nor read its name.
 func (p *Page) PageTitle(pagePath string) string {
+	if wikifs.IsGuidePath(pagePath) {
+		return p.guideTitle(pagePath)
+	}
 	for _, pg := range p.pages() {
 		if pg.Path == pagePath && pg.Title != "" {
 			return pg.Title

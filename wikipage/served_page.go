@@ -228,6 +228,11 @@ func (p *Page) servedCommands() servedpage.Commands {
 			p.closeServed()
 			p.makePrint(texts(a["exclude"]))
 		},
+		"delete_file": func(a servedpage.Args) {
+			if file := a.Text("path"); file != "" && files.Ref(a.Text("draft")) == p.ref && p.canEdit() {
+				p.deleteFile(rooted(file), a.Text("title"))
+			}
+		},
 		"new_draft":    func(servedpage.Args) { p.openEdit() },
 		"open_version": func(a servedpage.Args) { p.showVersion(of, version(a)) },
 		"save_pdf":     func(a servedpage.Args) { p.savePDFOf(of, version(a)) },

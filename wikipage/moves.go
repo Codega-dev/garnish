@@ -54,7 +54,7 @@ func (p *Page) moveEntries(es []files.FileEntry, dir string) error {
 }
 
 // guideIsAFile says why nothing moves in a guide.
-const guideIsAFile = "The sections of a guide and their order are in the guide’s own file in the repository. They cannot be changed here."
+const guideIsAFile = "The sections of a guide and their order are changed in the guide itself: open it with Guides… in the menu."
 
 // pagesOf are rows of the page list as the pages and folders they are. false, after
 // saying why, when one is a section of a guide.

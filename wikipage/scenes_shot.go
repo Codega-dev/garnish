@@ -154,6 +154,14 @@ var Scenes = map[string]func(*Stage){
 		s.page("d1", "/en/ropes.md")
 		s.until(func() bool { return s.p.languageNotice() != nil })
 	},
+	"guide-outline": func(s *Stage) {
+		g := s.guidePane()
+		for row := range g.ids {
+			if row.Label == "Ropes on deck" {
+				g.tree.Select(row)
+			}
+		}
+	},
 	"guide": func(s *Stage) {
 		s.open("d1", "/en/deck/ropes.md")
 		fe := s.p.docs.Explorer()
@@ -318,9 +326,11 @@ func (s *Stage) inGerman() {
 	s.until(func() bool { _, now := s.p.languages(); return now == "de" })
 }
 
-// languageScenes are the scenes of a wiki in three languages, and the last one's menu is
-// a guide.
-var languageScenes = []string{"language", "language-menu", "not-translated", "guide"}
+// languageScenes are the scenes of a wiki in three languages, and in guideScenes its
+// menu is guides.
+var languageScenes = append([]string{"language", "language-menu", "not-translated"}, guideScenes...)
+
+var guideScenes = []string{"guide", "guide-outline"}
 
 func scenePagesInLanguages() map[string]string {
 	return map[string]string{
@@ -354,7 +364,7 @@ func Scene(name string, w, h int) *Page {
 	if slices.Contains(languageScenes, name) {
 		pages = scenePagesInLanguages()
 	}
-	if name == "guide" {
+	if slices.Contains(guideScenes, name) {
 		maps.Copy(pages, map[string]string{
 			"en/crew.md":       sceneDoc("Crew book", "For everybody on board."),
 			"en/visitor.md":    sceneDoc("Visitor guide", "Report at the gate."),
@@ -375,7 +385,7 @@ func Scene(name string, w, h int) *Page {
 	if slices.Contains(languageScenes, name) {
 		s.srv.Languages = []string{"en", "de", "fr"}
 	}
-	if name == "guide" {
+	if slices.Contains(guideScenes, name) {
 		s.srv.Guides = map[string]string{
 			"books/crew.manifest":    "# On board\ntides.md\ndeck/ropes.md\n## Night\n$ deck/night.md\ndeck/watch.md\n# Safety\ndeck/fire.md\n",
 			"books/visitor.manifest": "tides.md\n",
@@ -384,6 +394,9 @@ func Scene(name string, w, h int) *Page {
 	if strings.HasPrefix(name, "repos") {
 		s.srv.AddRepo("yard", "The yard", "g2", map[string]string{"_index.md": sceneDoc("The yard", "Cranes and rails.")})
 		s.srv.AddRepo("runbooks", "Runbooks", "g3", map[string]string{"_index.md": sceneDoc("Runbooks", "What to do when.")})
+	}
+	if name == "guide-outline" {
+		s.srv.Guides["books/crew.manifest"] += "$ deck/nets.md\nvisitor.manifest\n"
 	}
 	s.p.Wire(Binding{Endpoint: s.srv.Endpoint(), Token: wikifake.Token, Viewer: Viewer{ID: "u1", Name: "Ada"}})
 	answer := make(chan struct{})
@@ -421,6 +434,20 @@ func SceneOverlay(w core.Widget, surf canvas.Surface) {
 		m.DrawOverlay(surf)
 	}
 	dispatch.SetFocus(nil)
+}
+
+// guidePane opens a guide and waits for what the server says of it.
+func (s *Stage) guidePane() *GuidePane {
+	const file = "/books/crew.manifest"
+	s.open("d1", file)
+	var g *GuidePane
+	s.until(func() bool {
+		for w := core.Widget(s.p.docs.EditorAt(file)); w != nil && g == nil; w = w.Parent() {
+			g, _ = w.(*GuidePane)
+		}
+		return g != nil && g.checked != "" && g.editable
+	})
+	return g
 }
 
 func (s *Stage) frame() {

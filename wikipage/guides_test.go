@@ -107,9 +107,9 @@ func TestEditingInAWikiWithAGuide(t *testing.T) {
 		do   func() error
 		says string
 	}{
-		{func() error { return r.p.renameEntry(section[0], "x") }, "in the guide’s own file"},
-		{func() error { return r.p.deleteEntries(section) }, "in the guide’s own file"},
-		{func() error { return r.p.moveEntries(paint, section[0].Path) }, "in the guide’s own file"},
+		{func() error { return r.p.renameEntry(section[0], "x") }, "in the guide itself"},
+		{func() error { return r.p.deleteEntries(section) }, "in the guide itself"},
+		{func() error { return r.p.moveEntries(paint, section[0].Path) }, "in the guide itself"},
 		{func() error { return r.p.renameEntry(tides[0], "water") }, "is in the guide “Crew book”"},
 	} {
 		r.p.opts.Notify.Clear(moveTopic)

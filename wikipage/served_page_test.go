@@ -451,6 +451,59 @@ func TestServedPages_TheLanguages(t *testing.T) {
 	}
 }
 
+const guidesPage = `package views
+
+type Guides struct{}
+
+func (guides *Guides) Build() {
+	guides_title := inputs.NewTextInput("guides-title")
+	guides.AddChild(guides_title)
+	guides_delete := inputs.NewButton("guides-delete", "Delete")
+	guides.AddChild(guides_delete)
+}
+
+const GuidesBindings = ` + "`" + `{
+  "Title": "Guides",
+  "Wires": [
+    {"SenderID": "guides-title", "Signal": "Submitted", "Command": "wiki.guide.create", "Args": [{"Name": "draft", "Param": "draft"}, {"Name": "title", "Widget": "guides-title"}],
+      "Then": [{"Command": "open_page", "Args": [{"Name": "draft", "Answer": "draft"}, {"Name": "path", "Answer": "path"}]}]},
+    {"SenderID": "guides-delete", "Signal": "Clicked", "Command": "delete_file", "Args": [{"Name": "draft", "Param": "draft"}, {"Name": "path", "Value": "ropes.md"}, {"Name": "title", "Value": "About"}]}]}` + "`" + `
+`
+
+// The guides are the plugin's page: the first field has the keyboard, what the plugin made
+// opens, and a file that the page has deleted closes.
+func TestServedPages_TheGuides(t *testing.T) {
+	r := open(t, setup{
+		srv: func(s *wikifake.Server) {
+			s.Views = []map[string]string{{"kind": "guides", "source": guidesPage}}
+			s.Pages["d1"]["ropes.md"] = doc("Ropes", "Coil them.")
+			s.Answer = func(op string, req map[string]any) (int, any, bool) {
+				if op == "guide.create" {
+					return http.StatusOK, map[string]any{"draft": req["draft"], "path": "ropes.md"}, true
+				}
+				return 0, nil, false
+			}
+		},
+	})
+	r.draft("d1")
+	r.p.openGuides()
+	r.until("the page", r.servedOpen)
+	field := core.FindByID(r.p.servedPage.view, "guides-title").(*inputs.TextInput)
+	if dispatch.Focused() != core.Widget(field) {
+		t.Errorf("the keyboard is with %v", dispatch.Focused())
+	}
+	field.SetText("Crew")
+	field.OnKeyDown(&core.KeyEvent{Key: core.KeyEnter})
+	r.until("the new page", func() bool { return r.p.active == "/ropes.md" })
+	if got := r.last("guide.create"); r.servedOpen() || got["title"] != "Crew" || got["draft"] != "d1" {
+		t.Errorf("open %v, sent %v", r.servedOpen(), got)
+	}
+	r.p.openGuides()
+	r.until("the page again", r.servedOpen)
+	r.press("guides-delete")
+	r.until("the tab to close", func() bool { return r.p.active != "/ropes.md" })
+}
+
 const printPage = `package views
 
 type PrintChoice struct{}

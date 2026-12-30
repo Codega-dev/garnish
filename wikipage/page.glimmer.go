@@ -319,6 +319,8 @@ func (page *Page) Build() {
 	wiki_compare_dialog.AddChild(wiki_compare_actions)
 	wiki_dialogs.AddChild(wiki_compare_dialog)
 	page.AddChild(wiki_dialogs)
+	wiki_guide_dialogs := newGuideDialogs()
+	page.AddChild(wiki_guide_dialogs)
 
 	// Wires
 	wiki_drafts_back.SubscribeClicked(func() { page.closeDrafts() })

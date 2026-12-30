@@ -15,7 +15,7 @@
 // is about, and the commands and slots below. A page that the server does not have, or that
 // cannot be shown, says so in its place (servedpage.Open).
 //
-// In a dialog show "problems", "page_history", "draft_publish" (parameter
+// In a dialog show "problems", "page_history", "guides", "draft_publish" (parameter
 // "name"), "print_choice" ("title", and what wiki.pdf.outline takes), "sync_questions" (the
 // "head", "trunk" and "choices" of a conflict, see wiki.draft.sync), "draft_changes",
 // "rename_draft" ("name") and "assign_draft" ("title", and "assigned", an address). Each
@@ -46,6 +46,7 @@
 //	              and later with at for a set time
 //	translate     starts a translation, as wiki.translate takes it: draft, pages, folder,
 //	              changed, languages, only
+//	delete_file   a file of the draft shown, whose tab closes: draft, path, title
 //	print         the PDF that "print_choice" is about: exclude, the parts to leave out
 //	undo_change   takes back what a draft changes in a file, after asking: draft, path,
 //	              status, title

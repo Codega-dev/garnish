@@ -78,10 +78,10 @@ person is bound.
 ## The plugin's pages
 
 Most of what shows beside the wiki's pages is served by omni's wiki plugin and drawn by
-[servedpage](servedpage.md): the problems, a page's history, the dialogs of a draft
-(publish, rename, assign, its changes, the questions of a sync), what of a guide to print,
-the list of drafts and the languages. What each shows and what can be done in it is the
-plugin's to say
+[servedpage](servedpage.md): the problems, a page's history, the guides, the dialogs of a
+draft (publish, rename, assign, its changes, the questions of a sync), what of a guide to
+print, the list of drafts and the languages. What each shows and what can be done in it is
+the plugin's to say
 ([omni's page](../../../../omni/docs/kb/plugins/wiki/wiki.md)); wikipage gives it a dialog
 or the place of the pages, and carries out its commands. The kinds, their parameters, the
 commands and the slots are in the package's documentation (`wikipage/doc.go`).
@@ -227,15 +227,34 @@ is the guides: their sections and pages in their order, in the language shown.
 - **In a draft** a last row, "Not in a guide", has the other pages in their folders.
   Readers get to those by a search, a link or an address.
 - **What a guide has stays where it is.** Its sections cannot be renamed, moved or
-  deleted here, and a page in a guide can be deleted but not moved: the guide names it by
-  its file, and guides are changed in the repository. The page says so.
+  deleted in the page list, and a page in a guide can be deleted there but not moved: the
+  guide names it by its file. The page says so, and where a guide is changed.
 - **A new page** made in a section goes beside the section's first page, and is not in
   the guide until its file has it. The dialog says so.
+- **Guides… in the ⋮ menu** lists the guides with the lines of each that need a look, and
+  in a draft makes and deletes them. A new guide gets a page of its own, with the person as
+  its owner. Deleting a guide deletes no page.
 - **Save "..." as PDF…** in the menu prints each guide that has the page in front, as it is
   saved, in the language shown.
 - **invariant:** the rows of a guide have paths of their own (`app/wikifs/guides.go`).
   None reaches the server, a save or a tab: `WikiFS.RowPage` and `RowFolder` turn them
   into pages and folders first.
+
+### Changing a guide
+
+A guide file opens in a tab of its own (`GuidePane`), as an outline of its sections and
+pages with their titles, folders and what is wrong with a line: no such file, a second page
+for one section, or a language without the page. "Show first" goes from one to the next.
+
+- Rows are dragged, or moved with Alt and an arrow, the buttons or the row's menu. Pages
+  and folders are dragged in from the page list, or chosen with Pages.
+- The star makes a page its section's own. Guide settings opens the guide's own page.
+- **invariant:** the text is the guide. The outline is read from it (`app/guideoutline`),
+  and each change of the outline is one change of the text, which keeps its comments and
+  empty lines and is one step to undo. Saving, unsaved work, checks and co-editing are
+  those of any page.
+- "Edit as text" shows that text, and is remembered. A text that is no outline shows as
+  text whatever was chosen, with the line that is wrong.
 
 ### Printing a part
 

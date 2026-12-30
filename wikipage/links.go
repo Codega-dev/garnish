@@ -256,6 +256,10 @@ func (p *Page) resolve(from, href string, pages []wikifs.Page, done func(pagePat
 		done(at, nil)
 		return
 	}
+	if at := "/" + wikifs.SlugFromHref(href); wikifs.IsGuidePath(at) {
+		done(at, nil) // only an address of the page names a guide file, and opening it says what is wrong
+		return
+	}
 	view := p.view
 	p.wiki.ResolveLink(p.ref, from, href, func(at string, err error) {
 		if p.view == view {

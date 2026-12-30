@@ -328,7 +328,10 @@ func (p *Page) menuItems() []menus.MenuItem {
 			menus.MenuItem{Label: "Save all", Disabled: !p.unsavedText(), OnClick: p.SaveAll})
 	}
 	items = append(items, sep)
-	if p.active != "" && (p.bar.narrow || !p.reads()) { // else they have buttons
+	if wikifs.IsGuidePath(p.active) {
+		g := wikifs.Guide{File: p.active, Title: p.guideTitle(p.active)}
+		items = append(items, menus.MenuItem{Label: "Save “" + g.Title + "” as PDF…", OnClick: func() { p.saveGuidePDF(g) }})
+	} else if p.active != "" && (p.bar.narrow || !p.reads()) { // else they have buttons
 		items = append(items, menus.MenuItem{Label: "Page history…", OnClick: p.openHistory})
 		if !wikifs.IsDataFile(p.active) {
 			items = append(items, menus.MenuItem{Label: "Save as PDF…", OnClick: p.savePDF})
@@ -336,6 +339,9 @@ func (p *Page) menuItems() []menus.MenuItem {
 		for _, g := range p.wiki.GuidesOf(p.active, p.ref) {
 			items = append(items, menus.MenuItem{Label: "Save “" + g.Title + "” as PDF…", OnClick: func() { p.saveGuidePDF(g) }})
 		}
+	}
+	if p.access.Edit && !p.reads() {
+		items = append(items, menus.MenuItem{Label: "Guides…", IconName: "menu_book", OnClick: p.openGuides})
 	}
 	items = append(items, menus.MenuItem{Label: "Drafts…", OnClick: p.OpenDrafts})
 	if p.access.Edit {

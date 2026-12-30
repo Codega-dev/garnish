@@ -12,6 +12,7 @@ import (
 func GlimmerFileBuilders() map[string]func(recvID string) core.Widget {
 	return map[string]func(recvID string) core.Widget{
 		"newDialogShelf()":   func(recvID string) core.Widget { return newDialogShelf() },
+		"newGuideDialogs()":  func(recvID string) core.Widget { return newGuideDialogs() },
 		"newLanguagesPane()": func(recvID string) core.Widget { return newLanguagesPane() },
 		"newWikiDocs()":      func(recvID string) core.Widget { return newWikiDocs() },
 	}
