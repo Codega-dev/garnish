@@ -198,7 +198,7 @@ func TestHandComposeBacklogShrinkOnly(t *testing.T) {
 	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
 
 	counts := map[string]int{}
-	for _, dir := range []string{"cards", "widgets", "pages", "docpage", "wikipage", "chatpanel", "cmd"} {
+	for _, dir := range []string{"cards", "widgets", "pages", "docpage", "wikipage", "chatpanel", "servedhost", "cmd"} {
 		root := filepath.Join(garnishRoot, dir)
 		err := filepath.WalkDir(root, func(path string, e os.DirEntry, err error) error {
 			if err != nil {

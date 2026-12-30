@@ -206,6 +206,8 @@ Read the project README first for what garnish is; then:
   signatures, addresses, and what a host supplies.
 - **[servedpage](pages/servedpage.md)** — pages that a plugin or the server serves, shown in an
   application without the designer.
+- **[servedhost](pages/servedhost.md)** — such a page as a screen of its own, with its calls,
+  questions and messages.
 - **[chatpanel](pages/chat-loop.md#a-chat-in-another-application)** — the chat with the
   assistant as a panel other applications import.
 - **[New page](pages/new-page.md)** — the New Page dialog: starting-point

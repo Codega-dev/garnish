@@ -104,7 +104,7 @@ func handWiringScope(key string) bool {
 	}
 	return strings.Contains(key, "pages/") || strings.Contains(key, "cards/") ||
 		strings.HasPrefix(key, "docpage/") || strings.HasPrefix(key, "wikipage/") ||
-		strings.HasPrefix(key, "chatpanel/")
+		strings.HasPrefix(key, "chatpanel/") || strings.HasPrefix(key, "servedhost/")
 }
 
 // importsAs reports whether name is a package f imports.

@@ -1,0 +1,43 @@
+# garnish / pages / servedhost
+
+`servedhost` shows a page that a plugin of an omni server, or the server itself, serves, as a
+screen of an application. [servedpage](servedpage.md) reads the page; this package does what
+each such screen needs besides: it asks for the page and calls its handlers as the person
+signed in, asks them before a command that wants it, copies text and shows messages.
+
+<!-- Repo-side source for the server page garnish/pages/servedhost.md.
+     Edit HERE and push with kbupload. -->
+
+```go
+screen := servedhost.New("stock", servedhost.Options{
+	Owner: "stock", Kind: "stock_list", Words: words,
+	Client: func() *gql.Client { return gql.New(endpoint, token) },
+	Post: host.Post, Notify: notes.Notify,
+	Commands: servedpage.Commands{"close": func(servedpage.Args) { showHome() }},
+})
+```
+
+- **Owner** is a plugin's name, or `servedpage.Core` for the server's own pages.
+- **No page to show**: when the server is older, the plugin is not there, or the application
+  cannot read the page, the screen says so with a button that asks again, and one that closes it
+  where there is a command `close` ([servedpage](servedpage.md)). `Missing` tells the application.
+- **Commands** beside `copy` (`text`) and `message` are the application's.
+- An answer that comes after the person signed out, or after the screen was closed, is dropped.
+- `Gaps` is for a test: what a page has that the application's vocabulary has not.
+- **Fit** has a page be as high as what is in it, for a part of a longer screen.
+
+## Several pages on one screen
+
+What somebody looks after is often the business of several plugins. `NewSections` puts a page
+of each below the other under one title, with one arrow back and one button that asks
+everything again; the application only says which pages, in which order:
+
+```go
+screen := servedhost.NewSections("shop", "The shop", home, []servedhost.Options{
+	{Owner: "stock", Kind: "stock_summary", ...},
+	{Owner: "orders", Kind: "order_log", ...},
+})
+```
+
+A page that its owner does not have, or does not give to this person, takes no place. When that
+is so of all of them, the first says so.

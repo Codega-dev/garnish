@@ -6,7 +6,7 @@ import "fmt"
 // must have a Build() in a .glimmer.go file of their own package, or paint,
 // or be listed in glimmerBuildExceptions. They are the designer's pages,
 // cards and the importable panel packages.
-var glimmerBuildRoots = []string{"pages", "cards", "chatpanel", "docpage", "wikipage", "widgets"}
+var glimmerBuildRoots = []string{"pages", "cards", "chatpanel", "docpage", "wikipage", "servedhost", "widgets"}
 
 // glimmerWidget is one named struct type, declared in a non-test Go file of
 // a glimmerBuildRoots package, whose value or pointer implements glimmer's

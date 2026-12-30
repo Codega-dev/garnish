@@ -18,9 +18,9 @@ var glimmerWidgetPkgs = []string{
 // domain widgets with their own Draw stay here (a widget does its own
 // painting, a card is pure composition — see docs/kb/pages/plugin-views.md).
 // docpage is the document page the Files page mounts, wikipage the wiki client on
-// top of it, and chatpanel the chat that cards and other applications show; all are
-// held to the same rules.
-var garnishWidgetPkgs = []string{"widgets", "cards", "pages", "docpage", "wikipage", "chatpanel"}
+// top of it, chatpanel the chat that cards and other applications show, and servedhost the screen
+// that shows a page from a server; all are held to the same rules.
+var garnishWidgetPkgs = []string{"widgets", "cards", "pages", "docpage", "wikipage", "chatpanel", "servedhost"}
 
 // garnishAppUIPkgs are the app/ packages scanned at Consumer tier. These hold
 // widget-building or widget-adapting UI code that lives under app/ by

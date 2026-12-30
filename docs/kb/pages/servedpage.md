@@ -109,5 +109,8 @@ goroutine of the user interface. The server decides whether the person may call 
   go to the lists' handlers that once (what a button does to what is listed).
 - The owner may be `omni` (`servedpage.Core`): the server's own pages.
 
+An application that gives such a page a screen of its own takes it with
+[servedhost](servedhost.md), which has the calls, the question before a command and the messages.
+
 A page has no expressions. What to show, in which words and in which order, is the handler's
 work, which a test of the plugin covers.
