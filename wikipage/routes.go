@@ -16,8 +16,10 @@ import (
 // page of a draft, then "#<heading>". Pages are found the way links are, so an
 // address keeps working in its older forms: "#/wiki/<slug>" too. The list of drafts
 // is "#/<prefix>/?view=drafts", which no page can have: the "?" of a name is escaped. How
-// the translations stand is "?view=languages", with "&draft=<id>" for a draft's.
-// In a wiki of several repositories the name of any but the first follows the prefix.
+// the translations stand is "?view=languages", with "&draft=<id>" for a draft's. A
+// search is "?view=search&q=<words>" with how and where (searchAsk), and the answer
+// sheet "?view=answers". In a wiki of several repositories the name of any but the first
+// follows the prefix.
 
 // navigator is the part of nav.Router the page uses. soloRouter is one for an
 // application that is only this wiki.
@@ -36,6 +38,7 @@ type place struct {
 	anchor string
 	drafts bool   // the list of drafts, and no page
 	langs  bool   // how the translations stand, and no page
+	search string // a search or the answer sheet, and no page: "?" and its searchAsk, encoded
 	view   string // what "view" asks for, of the repository href may name, and its query
 	query  string
 	led    bool // one of the wiki's redirects led here
@@ -104,10 +107,13 @@ func parsePlace(rest string, decoded bool) place {
 	return pl
 }
 
-// settle makes of what "view" asks for the list it means, at the root of a
+// settle makes of what "view" asks for the list or the search it means, at the root of a
 // repository; a page has no such view.
 func (pl *place) settle(root bool) {
-	pl.drafts, pl.langs = root && pl.view == draftsQuery, root && pl.view == languagesQuery
+	pl.drafts, pl.langs, pl.search = root && pl.view == draftsQuery, root && pl.view == languagesQuery, ""
+	if root && (pl.view == searchQuery || pl.view == answersQuery) {
+		pl.search = "?" + pl.query
+	}
 }
 
 // Address is the address of a page of the draft shown, "" when the host gave
@@ -155,6 +161,8 @@ func (p *Page) paneAddress() string {
 	switch p.pane {
 	case languagesID:
 		return p.languagesAddress(p.tongues.ref)
+	case searchID:
+		return p.searchAddress(p.search.ask)
 	}
 	return p.draftsAddress()
 }
@@ -270,6 +278,10 @@ func (p *Page) followIn(pl place) {
 		p.showDrafts(true)
 		p.loadDrafts()
 		p.countDrafts()
+		return
+	}
+	if pl.search != "" {
+		p.showSearchFor(parseAsk(pl.search[1:]))
 		return
 	}
 	if pl.langs {

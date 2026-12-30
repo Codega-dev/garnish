@@ -98,7 +98,8 @@ type Page struct {
 	reading   map[string]bool // pages asked for and not open yet
 	wanted    string          // the page last asked for
 	unroute   []func()
-	pane      string // the id of what is in the place of the pages: draftsID, languagesID, "" for the pages
+	pane      string // the id of what is in the place of the pages: draftsID, languagesID, searchID, "" for the pages
+	search    *SearchView
 
 	servedPage servedPage // the plugin's page in a dialog
 	servedList servedList // the plugin's list of drafts
@@ -173,6 +174,8 @@ func New(opts Options) *Page {
 			p.modals = append(p.modals, d)
 		}
 	}
+	p.search = core.FindByID(p, "wiki-search").(*SearchView)
+	p.search.page = p
 	p.listLanguages()
 	p.bar = newDraftBar(p)
 	p.repos.picker = newRepoPicker(p)
@@ -391,6 +394,7 @@ func (p *Page) useRepo(name string) {
 	p.closeReviews()
 	p.guides = guideDialogs{}
 	p.syncDrafts()
+	p.search.connected()
 	p.useRef("")
 	p.syncRepos()
 }

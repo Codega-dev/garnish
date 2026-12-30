@@ -11,7 +11,7 @@ import (
 )
 
 // pluginPages are the kinds of the plugin's pages that the Page shows.
-var pluginPages = []string{"problems", "page_history", "draft_list", "draft_publish", "languages", "guides", "print_choice", "sync_questions",
+var pluginPages = []string{"problems", "page_history", "draft_list", "draft_publish", "search", "languages", "guides", "print_choice", "sync_questions",
 	"draft_changes", "rename_draft", "assign_draft"}
 
 // pluginPage is the source of a page of omni's wiki plugin.
@@ -32,6 +32,9 @@ func pluginPage(t testing.TB, kind string) string {
 func TestThePluginsPages(t *testing.T) {
 	r := open(t, setup{})
 	commands := r.p.servedCommands()
+	for _, name := range []string{"searched", "answers"} { // of SearchView
+		commands[name] = func(servedpage.Args) {}
+	}
 	for _, kind := range pluginPages {
 		v, err := servedpage.New(kind, pluginPage(t, kind), servedpage.Options{Owner: wikiPlugin, Words: words(), Commands: commands, Slots: r.p.servedSlots(),
 			Call:      func(string, map[string]any, func(json.RawMessage, error)) {},
@@ -73,6 +76,7 @@ func TestServedPages_NoneOfThem(t *testing.T) {
 	}{
 		"draft_list": {r.p.OpenDrafts, func() *servedpage.View { return r.p.servedList.view }},
 		"languages":  {r.p.OpenLanguages, func() *servedpage.View { return r.p.tongues.served.view }},
+		"search":     {func() { r.p.OpenSearch("") }, func() *servedpage.View { return r.p.search.served.view }},
 	} {
 		pane.show()
 		r.until(kind+", which is not there", func() bool { v := pane.view(); return v != nil && v.Missing() })

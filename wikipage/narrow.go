@@ -91,7 +91,7 @@ func (p *Page) uncover() {
 	}
 }
 
-// uncoverBar shows the page behind the list of drafts, for a message in its bar.
+// uncoverBar shows the page behind the list of drafts or the search, for a message in its bar.
 func (p *Page) uncoverBar() {
 	if p.pane != "" {
 		p.closePane()

@@ -314,7 +314,8 @@ func (b *DraftBar) more() {
 // menuItems are the actions that apply now.
 func (p *Page) menuItems() []menus.MenuItem {
 	sep := menus.MenuItem{}
-	items := []menus.MenuItem{{Label: "Find a page…", IconName: theme.IconSearch, OnClick: func() { p.openFind("") }}}
+	items := []menus.MenuItem{{Label: "Find a page…", IconName: theme.IconSearch, OnClick: func() { p.openFind("") }},
+		{Label: "Search the pages…", IconName: theme.IconSearch, OnClick: func() { p.OpenSearch("") }}}
 	if p.offersChat() && (p.bar.narrow || p.reads()) {
 		items = append(items, menus.MenuItem{Label: "Ask the wiki", OnClick: p.toggleChat})
 	}

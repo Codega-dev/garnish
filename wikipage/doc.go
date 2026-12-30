@@ -30,6 +30,9 @@
 //     wiki.draft.changed after any change to the drafts or to what is published.
 //   - "languages", below a heading where the person chooses the "draft" that it is about.
 //     It is read again after such a change.
+//   - "search", with the parameter "lang", and the search that an address asks for as the
+//     host's row, with the columns that "searched" gets. Its first text field gets the
+//     caret.
 //
 // The commands are
 //
@@ -53,6 +56,9 @@
 //	bring_in      the published changes into a draft, as chosen where both changed the
 //	              same: draft, head, trunk, choices, as wiki.draft.sync takes them
 //	new_draft
+//	searched      a search that the person made in "search", for the address and for next
+//	              time: query, smart, word and title, and in, the guides to look in
+//	answers       in "search", the sheet for a list of questions
 //	close, message
 //
 // and the slots

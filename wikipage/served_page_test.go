@@ -394,6 +394,98 @@ func TestServedPages_PublishingADraft(t *testing.T) {
 	}
 }
 
+const searchPage = `package views
+
+type Search struct{}
+
+func (search *Search) Build() {
+	find := inputs.NewTextInput("find")
+	search.AddChild(find)
+	by_word := inputs.NewCheckbox("by-word", []string{"By word"})
+	search.AddChild(by_word)
+	head := inputs.NewContainer("wiki-search-head")
+	search.AddChild(head)
+	found := inputs.NewTree("found")
+	found.HideRoot = true
+	search.AddChild(found)
+	list := inputs.NewButton("list", "A list")
+	search.AddChild(list)
+}
+
+const SearchBindings = ` + "`" + `{"Title": "Search",
+  "Lists": [{"Target": "found", "Handler": "wiki.search.query", "Needs": ["query"], "Args": [{"Name": "query", "Widget": "find"}, {"Name": "word", "Widget": "by-word"}, {"Name": "lang", "Param": "lang"}]}],
+  "Records": [{"Fields": [{"Target": "find", "Column": "query"}, {"Target": "by-word", "Column": "word"}]}],
+  "Wires": [
+    {"SenderID": "find", "Signal": "Submitted", "Command": "refresh"},
+    {"SenderID": "find", "Signal": "Submitted", "Command": "searched", "Args": [{"Name": "query", "Widget": "find"}, {"Name": "word", "Widget": "by-word"}]},
+    {"SenderID": "list", "Signal": "Clicked", "Command": "answers"},
+    {"SenderID": "found", "Signal": "RowClicked", "Command": "open", "Args": [{"Name": "href", "Column": "href"}]}]}` + "`" + `
+`
+
+func TestServedPages_TheSearch(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	h := history(t, "")
+	r := open(t, setup{
+		opts: Options{Routes: &Routes{}},
+		srv: func(s *wikifake.Server) {
+			s.Views = []map[string]string{{"kind": "search", "source": searchPage}}
+			s.Answer = func(op string, req map[string]any) (int, any, bool) {
+				if op != "search.query" {
+					return 0, nil, false
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				asked = append(asked, fmt.Sprint(req["query"], " ", req["word"]))
+				return http.StatusOK, map[string]any{"rows": []any{map[string]any{"key": "a", "label": "About us", "record": map[string]any{"href": "/about.md"}}}}, true
+			}
+		},
+	})
+	r.showing("/_index.md")
+	r.p.OpenSearch("")
+	v := r.p.search
+	in := func(id string) core.Widget { return core.FindByID(v.served.view, id) }
+	list := func() *inputs.Tree { return in("found").(*inputs.Tree) }
+	r.until("the page", func() bool { return v.served.view != nil })
+	if !v.find("wiki-search-served").Base().IsVisible() || v.find("wiki-search-state").Base().IsVisible() {
+		t.Error("it is loading still")
+	}
+	if !in("by-word").(*inputs.Checkbox).Checked() {
+		t.Error("the ways to search are not those that were on last")
+	}
+	in("find").(*inputs.TextInput).SetText("tea")
+	r.frame()
+	r.mw.Dispatcher().SimulateKeyDown(r.p, core.KeyEnter, 0)
+	r.until("the answer", func() bool { return len(list().VisibleNodes()) == 1 })
+	if v.ask.query != "tea" || !slices.Equal(v.ask.modes, []string{"word"}) {
+		t.Errorf("the address has %+v", v.ask)
+	}
+	if want := "#/?view=search&by=word&q=tea"; h.url != want {
+		t.Errorf("the address is %q, want %q", h.url, want)
+	}
+	r.row(list(), "About us")
+	r.showing("/about.md")
+	if r.p.SearchShown() {
+		t.Error("the search covers the page it led to")
+	}
+
+	// Back leads to what was found, without asking again, and another address asks.
+	r.p.Back()
+	r.until("the search again", r.p.SearchShown)
+	r.p.OpenSearch("rye")
+	r.until("the other answer", func() bool { mu.Lock(); defer mu.Unlock(); return len(asked) == 2 })
+	mu.Lock()
+	if want := []string{"tea true", "rye true"}; !slices.Equal(asked, want) {
+		t.Errorf("asked %q, want %q", asked, want)
+	}
+	mu.Unlock()
+	in("list").(*inputs.Button).TriggerClick()
+	r.until("the answer sheet", v.sheet.IsVisible)
+	if v.find("wiki-search-served").Base().IsVisible() {
+		t.Error("the page covers the answer sheet")
+	}
+}
+
 const languagesPage = `package views
 
 type Languages struct{}

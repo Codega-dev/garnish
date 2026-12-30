@@ -39,10 +39,12 @@ co-editing relay, and tells by `Retarget` whether a new token is the same person
 the server says the same when asked who it is). The host then has the person sign in;
 their text waits in the tabs. `Update` runs once a frame.
 
-A host with a header of its own leads into the page with `Find`, a dialog that goes to a
-page by its title or address, `OpenHome` for the front page, `OpenDrafts` for the list of
-drafts and `OpenProblems` for [what is wrong in the wiki](#the-problems-of-the-whole-wiki).
-`DraftsShown` says whether that is what shows, for a link in the header that marks
+A host with a header of its own leads into the page with `OpenSearch`, the
+[search](#search) of the pages, `OpenAnswers`, the answers to a list of questions, `Find`,
+a dialog that goes to a page by its title or address, `OpenHome` for the front page,
+`OpenDrafts` for the list of drafts and `OpenProblems` for
+[what is wrong in the wiki](#the-problems-of-the-whole-wiki). `DraftsShown` and
+`SearchShown` say whether that is what shows, for a link in the header that marks
 where the person is.
 
 ## What the host supplies
@@ -80,15 +82,15 @@ person is bound.
 Most of what shows beside the wiki's pages is served by omni's wiki plugin and drawn by
 [servedpage](servedpage.md): the problems, a page's history, the guides, the dialogs of a
 draft (publish, rename, assign, its changes, the questions of a sync), what of a guide to
-print, the list of drafts and the languages. What each shows and what can be done in it is
-the plugin's to say
+print, the list of drafts, the languages and the search. What each shows and what can be
+done in it is the plugin's to say
 ([omni's page](../../../../omni/docs/kb/plugins/wiki/wiki.md)); wikipage gives it a dialog
 or the place of the pages, and carries out its commands. The kinds, their parameters, the
 commands and the slots are in the package's documentation (`wikipage/doc.go`).
 
 - **A server that does not have a page**, because the plugin is older or the role may not
   read its pages, is told of in the page's place: what is missing and who can help, Try
-  again, and Close, which leads back. Opening the drafts or the languages again
+  again, and Close, which leads back. Opening the drafts, the languages or the search again
   asks again. The wiki's pages themselves need none of these.
 - `TestThePluginsPages` reads every kind from the omni beside garnish and fails for a
   widget, property, command or slot that wikipage does not have.
@@ -321,6 +323,46 @@ whole and with its unsaved text.
 The pages stay open behind the list, with their unsaved text: opening another draft asks
 about it, as anywhere, and the button beside the title leads back to them.
 
+## Search
+
+"Search the pages…" shows the search in the place of the pages: the plugin's page `search`
+(`search.go`). It looks through the published pages in the language they are read in, by
+one or several of three ways, each with its own results:
+
+| Way | Finds | Needs |
+|---|---|---|
+| By meaning | what somebody means, in other words too; the closest places first | the plugin's search repository, and the search plugin's `search_user` role |
+| By word | whole words in any case; `*text*` inside longer words too. A page lists the sections the words are in | nothing |
+| By title | a part of a title or an address | nothing |
+
+The page offers what the person may use (`wiki.search.options`) and no more. The ways somebody chose are remembered. In a wiki with guide files a second
+choice keeps the search to some guides, or to the pages in none.
+
+When the server has a model, a search by meaning also gets an answer, with the places it
+rests on. The card says when an answer may be incomplete, and when the pages do not say:
+such a question is noted for the writers (`wiki.search.feedback`), once. "Report these
+results…" sends a comment to the same table.
+
+A result opens at its heading, and Back leads to the results as they were. A search is an
+address: `#/?view=search&q=<words>&by=smart+word+title&in=<guide>`.
+
+### Answers to a list of questions
+
+"Answer a list…" opens a sheet with a row for each question (`answer_sheet.go`,
+`#/?view=answers`): from a CSV file, pasted from a spreadsheet, or typed. Six questions are
+with the server at a time. A row has its question, instructions of its own, the answer,
+which can be corrected, which of the questions in it are not answered, and the pages it
+rests on. A page that is unticked is left out of the row's next answer.
+
+"How to answer" replaces the server's instructions for all rows. Its rules, which keep
+answers to what the pages say, stay. Rows answered with other instructions are offered to
+be answered again.
+
+"Save as CSV" writes the columns Original Input, Instructions, Output, Input Sources, Cited
+Sources, Unanswered Questions and Sheet Instructions, and "Open a CSV…" reads them back. In
+any other file the first column is the questions. Rows with an answer are not asked again.
+The sheet is kept on the device for the person (`Options.App`) until they clear it.
+
 ## Reading
 
 Back and Forward show a page from where it was left. A link starts at the top of the page,
@@ -530,7 +572,7 @@ text that is not saved, and when the server cannot make one.
 (`#/wiki/…`) through the application's router, and leaves every other address
 alone; while another page of the application is in front, the address stays that
 page's. The list of drafts is `#/?view=drafts` (`#/wiki/?view=drafts`), the languages'
-`?view=languages`: a "?" in the name
+`?view=languages`, a search `?view=search` and the answers to a list `?view=answers`: a "?" in the name
 of a page is escaped, so none can have that address. `#/?view=drafts&draft=<id>` opens the list
 with the details of that draft. Without a prefix the wiki owns all of them. `#/wiki/<slug>` works either
 way. An address or a link that the wiki's `_redirects` lead into another repository opens
