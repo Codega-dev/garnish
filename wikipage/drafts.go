@@ -65,6 +65,11 @@ func (p *Page) loadDrafts() {
 			}
 			p.checkDraft()
 		}
+		waiting := p.onDrafts
+		p.onDrafts = nil
+		for _, do := range waiting {
+			do()
+		}
 		p.servedList.refresh(n)
 		p.syncDrafts()
 		p.sync()
@@ -230,6 +235,21 @@ func (p *Page) finished(ref files.Ref) {
 	p.loadDrafts()
 }
 
+// whenNamed runs do once it is known what the draft is called: at once, or with the list of
+// drafts that is on its way.
+func (p *Page) whenNamed(ref files.Ref, do func()) {
+	if p.draftsIn || p.draftRow(ref) != nil || p.wiki.RefName(ref) != "" {
+		do()
+		return
+	}
+	w := p.wiki
+	p.onDrafts = append(p.onDrafts, func() {
+		if p.wiki == w {
+			do()
+		}
+	})
+}
+
 // publish publishes the draft shown, after saving what is not saved.
 func (p *Page) publish() { p.publishDraft(p.ref) }
 
@@ -237,23 +257,28 @@ func (p *Page) publishDraft(ref files.Ref) {
 	if ref == "" {
 		return
 	}
-	name := p.draftName(ref)
+	show := func() {
+		p.leave(func() {
+			p.whenNamed(ref, func() {
+				p.openServedWith("draft_publish", map[string]any{"draft": string(ref), "name": p.draftName(ref)})
+			})
+		}, nil)
+	}
 	if ref == p.ref && p.unsavedText() {
 		p.askFirst(question{title: "Save before publishing?", body: "These pages have unsaved text:\n" + p.unsavedList() + "\nOnly what is saved is published.",
-			ok: "Save and publish", onOK: func() { p.saveThen(func() { p.sendPublish(ref) }) }})
+			ok: "Save", onOK: func() { p.saveThen(show) }})
 		return
 	}
-	p.askFirst(question{title: "Publish “" + name + "”?", body: "Everybody will see its pages, and the draft is closed.",
-		ok: "Publish", onOK: func() { p.leave(func() { p.sendPublish(ref) }, nil) }})
+	show()
 }
 
-func (p *Page) sendPublish(ref files.Ref) {
+func (p *Page) sendPublish(ref files.Ref, o wikifs.PublishOptions) {
 	name := p.draftName(ref)
 	w := p.wiki
 	p.opts.Notify.Progress(draftTopic+string(ref), "Publishing “"+name+"”…")
 	btn := p.bar.button("wiki-publish")
 	btn.SetEnabled(false)
-	w.PublishDraft(ref, func(r wikifs.PublishResult, err error) {
+	w.PublishDraftWith(ref, o, func(r wikifs.PublishResult, err error) {
 		btn.SetEnabled(true)
 		p.opts.Notify.Clear(draftTopic + string(ref))
 		if p.wiki != w {
@@ -299,11 +324,7 @@ func (p *Page) refusedPublish(ref files.Ref, r wikifs.PublishResult, err error) 
 	case r.Status == wikifs.StatusUnsigned:
 		n.text = "The draft was not published. " + count(len(r.Unsigned), "page") + " still to be signed."
 		for _, u := range r.Unsigned {
-			text := u.Message
-			if text == "" {
-				text = "waiting for " + strings.Join(append(append([]string{}, u.Missing...), u.AnyOf...), ", ")
-			}
-			add(u.Path, text)
+			add(u.Path, unsignedText(u))
 		}
 		n.actions = append(n.actions, noticeAction{"Signatures…", func() { p.signaturesOf(ref) }})
 	case r.Status == wikifs.StatusUnresolved:
@@ -318,10 +339,24 @@ func (p *Page) refusedPublish(ref files.Ref, r wikifs.PublishResult, err error) 
 			}
 			n.rows = append(n.rows, noticeRow{p.PageTitle(s.Path) + ": suggested edits", func() { p.firstSuggestion(ref, s.Path) }})
 		}
+	case r.Status == wikifs.StatusChangeLog:
+		n.severity = inputs.NoticeWarning
+		n.text = "The draft is not published yet. It changes pages of guides, and their own pages do not say what changed. Write it there and publish again, or publish without."
+		for _, o := range r.ChangeLogs {
+			n.rows = append(n.rows, noticeRow{owedText(p, o), p.opener(ref, o.Page)})
+		}
+		n.actions = append(n.actions, noticeAction{"Publish without", func() {
+			p.general = nil
+			p.sync()
+			p.sendPublish(ref, wikifs.PublishOptions{SkipChangeLogs: true})
+		}})
 	case r.Status == wikifs.StatusConflict:
 		n.text = "The draft was not published. These pages were also changed since on the published side, in the same places."
 		for _, f := range r.Conflicts {
 			add(f.Path, "changed on both sides")
+		}
+		if p.access.Edit {
+			n.actions = append(n.actions, noticeAction{"Bring in published changes", func() { p.syncDraft(ref) }})
 		}
 	case r.Status == wikifs.StatusMoved:
 		n.text = "The draft was not published: somebody saved to it meanwhile. Look at what changed and publish again."

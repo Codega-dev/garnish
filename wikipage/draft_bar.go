@@ -349,8 +349,12 @@ func (p *Page) menuItems() []menus.MenuItem {
 	}
 	if p.access.Edit {
 		items = append(items, sep, menus.MenuItem{Label: "New draft…", OnClick: p.openEdit})
-		if p.draftRow(p.ref) != nil {
-			items = append(items, menus.MenuItem{Label: "Changes in this draft…", OnClick: func() { p.openDraftChanges(p.ref) }})
+		if d := p.draftRow(p.ref); d != nil {
+			items = append(items, menus.MenuItem{Label: "Changes in this draft…", OnClick: func() { p.openDraftChanges(p.ref) }},
+				menus.MenuItem{Label: "Bring in published changes", OnClick: func() { p.syncDraft(p.ref) }})
+			if d.Schedule != nil {
+				items = append(items, menus.MenuItem{Label: "Cancel the schedule", OnClick: func() { p.cancelSchedule(p.ref) }})
+			}
 		}
 		if p.ref != "" {
 			items = append(items, p.draftItems()...)
@@ -451,6 +455,9 @@ func (p *Page) draftStatus(d wikifs.Draft) []string {
 		if r.Unreadable > 0 {
 			out = append(out, count(r.Unreadable, "unreadable review"))
 		}
+	}
+	if text := scheduleText(d.Schedule); text != "" {
+		out = append(out, text)
 	}
 	return out
 }

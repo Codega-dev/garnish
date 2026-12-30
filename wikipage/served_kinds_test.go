@@ -11,7 +11,7 @@ import (
 )
 
 // pluginPages are the kinds of the plugin's pages that the Page shows.
-var pluginPages = []string{"problems", "page_history", "draft_list", "languages",
+var pluginPages = []string{"problems", "page_history", "draft_list", "draft_publish", "languages", "sync_questions",
 	"draft_changes", "rename_draft", "assign_draft"}
 
 // pluginPage is the source of a page of omni's wiki plugin.
@@ -56,7 +56,8 @@ func TestServedPages_NoneOfThem(t *testing.T) {
 	for kind, show := range map[string]func(){
 		"problems": r.p.OpenProblems, "page_history": r.p.openHistory,
 		"rename_draft": func() { r.p.openRename("d1") }, "assign_draft": func() { r.p.openAssign("d1") },
-		"draft_changes": func() { r.p.openServed("draft_changes") },
+		"sync_questions": func() { r.p.openServed("sync_questions") }, "draft_changes": func() { r.p.openServed("draft_changes") },
+		"draft_publish": func() { r.p.openServed("draft_publish") },
 	} {
 		show()
 		r.until(kind+", which is not there", func() bool { return r.servedOpen() && r.p.servedPage.view != nil && r.p.servedPage.view.Missing() })

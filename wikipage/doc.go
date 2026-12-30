@@ -15,7 +15,9 @@
 // is about, and the commands and slots below. A page that the server does not have, or that
 // cannot be shown, says so in its place (servedpage.Open).
 //
-// In a dialog show "problems", "page_history", "draft_changes",
+// In a dialog show "problems", "page_history", "draft_publish" (parameter
+// "name"), "sync_questions" (the
+// "head", "trunk" and "choices" of a conflict, see wiki.draft.sync), "draft_changes",
 // "rename_draft" ("name") and "assign_draft" ("title", and "assigned", an address). Each
 // has the parameters "draft", "" for the published pages, and, where it is about the page
 // in front, "path" and "title". The parameters are also the row of the records without a
@@ -40,10 +42,14 @@
 //	open_page     a page of a draft: draft, path, and at, "suggestion" for its first one
 //	publish, discard, rename, assign, copy_link, signatures
 //	              what the page has for a draft: draft
+//	send          publish a draft: draft, the head that the person saw, minor, unlogged,
+//	              and later with at for a set time
 //	translate     starts a translation, as wiki.translate takes it: draft, pages, folder,
 //	              changed, languages, only
 //	undo_change   takes back what a draft changes in a file, after asking: draft, path,
 //	              status, title
+//	bring_in      the published changes into a draft, as chosen where both changed the
+//	              same: draft, head, trunk, choices, as wiki.draft.sync takes them
 //	new_draft
 //	close, message
 //

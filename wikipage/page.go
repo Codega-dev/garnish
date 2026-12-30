@@ -98,6 +98,7 @@ type Page struct {
 
 	servedPage servedPage // the plugin's page in a dialog
 	servedList servedList // the plugin's list of drafts
+	onDrafts   []func()   // to run when the drafts are there, see whenNamed
 
 	ask     askState
 	creates string // the folder the New dialog creates in

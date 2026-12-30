@@ -780,6 +780,14 @@ func (s *story) readerLimits() {
 	}
 }
 
+// sayStop is what the plugin's page says is in the way of a draft, "" before it is there.
+func (r *rig) sayStop() string {
+	if !r.servedOpen() || r.p.servedPage.view.Missing() || !r.visible("wiki-send-stop") {
+		return ""
+	}
+	return r.text("wiki-send-stop")
+}
+
 func (s *story) publishes() {
 	s.pat = s.enter("pat", Options{})
 	pat, eli := s.pat, s.eli
@@ -787,8 +795,11 @@ func (s *story) publishes() {
 	const page = "/guides/watch.md"
 	pat.chooseDraft(s.draft, "/_index.md")
 	pat.press("wiki-publish")
-	pat.press("wiki-ask-ok")
-	pat.until("the refusal", func() bool { return strings.Contains(pat.notice(), "Accept or reject the suggested edits first") })
+	pat.until("what is in the way", func() bool { return strings.Contains(pat.sayStop(), "Suggested edits") })
+	if pat.p.button("wiki-send-ok").Enabled {
+		s.Error("a draft with suggestions can be published")
+	}
+	pat.row(pat.widget("wiki-send-list").(*inputs.Tree), pat.rows("wiki-send-list")[1]) // under "Suggested edits"
 	pat.showing(page)
 	if src := s.srv.Published("guides/watch.md"); !strings.Contains(src, "Keep the light.") {
 		s.Errorf("a refused publish changed the published page: %q", src)
@@ -803,7 +814,8 @@ func (s *story) publishes() {
 	pat.until("nothing left on Pat's screen", func() bool { return len(pat.ed().Suggestions()) == 0 })
 	pat.until("the bar to say so", func() bool { return pat.text("wiki-status") == "No errors" })
 	pat.press("wiki-publish")
-	pat.press("wiki-ask-ok")
+	pat.until("the check", func() bool { return pat.servedOpen() && !pat.p.servedPage.view.Missing() })
+	pat.press("wiki-send-ok")
 	pat.until("the published pages", func() bool { return pat.p.ref == "" && pat.p.active == page })
 	pat.until("the new text", func() bool { return strings.Contains(pat.ed().Source(), "great light on.") })
 	if src := s.srv.Published("guides/watch.md"); !strings.Contains(src, "the great light on.") || strings.Contains(src, "Keep") || strings.Contains(src, "very") {

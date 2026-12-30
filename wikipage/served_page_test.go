@@ -6,8 +6,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/servedpage"
 	"example.com/garnish/app/wikifs"
 	"example.com/garnish/wikipage/wikifake"
@@ -312,6 +314,86 @@ func listOfDrafts(t *testing.T, page string) {
 	}
 }
 
+const publishPage = `package views
+
+type Publish struct{}
+
+func (publish *Publish) Build() {
+	send_later := inputs.NewCheckbox("send-later", []string{"Later"})
+	publish.AddChild(send_later)
+	send_ok := inputs.NewButton("send-ok", "")
+	publish.AddChild(send_ok)
+	send_list := inputs.NewTree("send-list")
+	publish.AddChild(send_list)
+}
+
+const PublishBindings = ` + "`" + `{
+  "Title": "Publish “{name}”",
+  "Lists": [{"Target": "send-list", "Handler": "wiki.draft.publish_check", "Args": [{"Name": "rows", "Value": true}, {"Name": "draft", "Param": "draft"}, {"Name": "later", "Widget": "send-later"}]}],
+  "Records": [{"List": "send-list", "Fields": [{"Target": "send-ok", "Column": "ok", "Property": "Text"}]}],
+  "Wires": [
+    {"SenderID": "send-later", "Signal": "Changed", "Command": "refresh"},
+    {"SenderID": "send-ok", "Signal": "Clicked", "Command": "send", "Args": [{"Name": "draft", "Param": "draft"}, {"Name": "head", "List": "send-list", "Column": "head"},
+      {"Name": "minor", "Value": true}, {"Name": "later", "Widget": "send-later"}, {"Name": "at", "Value": "2031-02-03T09:00:00Z"}]}]}` + "`" + `
+`
+
+// The page of the plugin asks before a draft is published, and the wiki does it: at a set
+// time, which leaves the page open when the server refuses it, or at once.
+func TestServedPages_PublishingADraft(t *testing.T) {
+	var early atomic.Bool
+	early.Store(true)
+	r := open(t, setup{
+		srv: func(s *wikifake.Server) {
+			s.Views = []map[string]string{{"kind": "draft_publish", "source": publishPage}}
+			s.Answer = func(op string, req map[string]any) (int, any, bool) {
+				switch {
+				case op == "draft.publish_check" && req["rows"] == true:
+					ok := "Now"
+					if req["later"] == true {
+						ok = "Then"
+					}
+					return http.StatusOK, map[string]any{"rows": []any{}, "head": "h7", "ok": ok}, true
+				case op == "draft.schedule" && early.Load():
+					return http.StatusOK, map[string]any{"status": "invalid", "message": "too early"}, true
+				case op == "draft.publish":
+					return http.StatusOK, map[string]any{"status": "moved"}, true
+				}
+				return 0, nil, false
+			}
+		},
+	})
+	r.draft("d1")
+	r.press("wiki-publish")
+	ok := func() *inputs.Button {
+		if r.p.servedPage.view == nil {
+			return nil
+		}
+		b, _ := core.FindByID(r.p.servedPage.view, "send-ok").(*inputs.Button)
+		return b
+	}
+	shows := func(text string) { r.until(text, func() bool { return ok() != nil && ok().Text == text }) }
+	shows("Now")
+	r.press("send-later")
+	shows("Then")
+	ok().TriggerClick()
+	r.until("the refusal", func() bool {
+		return slices.ContainsFunc(r.notes, func(n notify.Note) bool { return strings.Contains(n.Text, "too early") })
+	})
+	if got := r.last("draft.schedule"); !r.servedOpen() || got["head"] != "h7" || got["minor_correction"] != true || got["publish_at"] != "2031-02-03T09:00:00Z" {
+		t.Errorf("open %v, sent %v", r.servedOpen(), got)
+	}
+	early.Store(false)
+	ok().TriggerClick()
+	r.until("the end of the page", func() bool { return !r.servedOpen() })
+	r.press("wiki-publish")
+	shows("Now")
+	ok().TriggerClick()
+	r.until("the publish", func() bool { return len(r.srv.Requests("draft.publish")) == 1 })
+	if r.servedOpen() {
+		t.Error("the page stayed open")
+	}
+}
+
 const languagesPage = `package views
 
 type Languages struct{}
@@ -369,6 +451,20 @@ func TestServedPages_TheLanguages(t *testing.T) {
 	}
 }
 
+const syncQuestionsPage = `package views
+
+type SyncQuestions struct{}
+
+func (syncQuestions *SyncQuestions) Build() {
+	clash_ok := inputs.NewButton("clash-ok", "Go")
+	syncQuestions.AddChild(clash_ok)
+}
+
+const SyncQuestionsBindings = ` + "`" + `{
+  "Wires": [{"SenderID": "clash-ok", "Signal": "Clicked", "Command": "bring_in", "Args": [{"Name": "draft", "Param": "draft"}, {"Name": "head", "Param": "head"}, {"Name": "trunk", "Param": "trunk"},
+    {"Name": "choices", "Value": [{"path": "about.md", "kind": "setting", "key": "owner", "take": "published"}]}]}]}` + "`" + `
+`
+
 const draftChangesPage = `package views
 
 type DraftChanges struct{}
@@ -424,6 +520,22 @@ func servedKind(kind, source string, more ...func(*wikifake.Server)) setup {
 				fn(s)
 			}
 		},
+	}
+}
+
+// What both sides changed is asked on the plugin's page, which gets the conflict, and the
+// host sends what was chosen there.
+func TestServedPages_TheQuestionsOfASync(t *testing.T) {
+	r := open(t, servedKind("sync_questions", syncQuestionsPage))
+	r.draft("d1")
+	r.syncAnswers(map[string]any{"status": "conflict", "head": "h1", "trunk": "t1", "choices": []any{map[string]any{"path": "about.md", "kind": "setting", "key": "owner", "draft": "Ana", "published": "Ben"}}},
+		map[string]any{"status": "synced", "head": "h2"})
+	r.menu(syncItem)
+	r.until("the page", r.servedOpen)
+	r.press("clash-ok")
+	r.until("it to be done", func() bool { return strings.Contains(r.note(draftTopic+"d1").Text, "has everything that is published") })
+	if got := fmt.Sprint(r.last("draft.sync")); r.servedOpen() || got != "map[choices:[map[key:owner kind:setting path:about.md take:published]] draft:d1 head:h1 trunk:t1]" {
+		t.Errorf("open %v, sent %s", r.servedOpen(), got)
 	}
 }
 
@@ -489,4 +601,19 @@ func TestServedPages_AssigningADraft(t *testing.T) {
 	}
 	r.press("given-ben")
 	r.until("the assignee", func() bool { return r.p.draftRow("d1").AssigneeName == "Ben Moss" && !r.servedOpen() })
+}
+
+// The name in a page's title is the draft's, also when the drafts are not there yet.
+func TestWhenNamed(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.until("the drafts", func() bool { return r.p.draftRow("d1") != nil })
+	r.p.drafts, r.p.draftsIn = nil, false
+	var got string
+	r.p.whenNamed("d1", func() { got = r.p.draftName("d1") })
+	r.p.loadDrafts()
+	r.until("the name", func() bool { return got != "" })
+	if got == "d1" {
+		t.Error("the title has the id")
+	}
 }

@@ -126,7 +126,7 @@ var Scenes = map[string]func(*Stage){
 					map[string]any{"path": "about.md", "count": 2}, map[string]any{"path": "guides/setup.md", "count": 1}}}, op == "draft.publish"
 			}
 		})
-		s.p.sendPublish("d1")
+		s.p.sendPublish("d1", wikifs.PublishOptions{})
 		s.until(func() bool { return s.p.general != nil })
 	},
 	"missing": func(s *Stage) {

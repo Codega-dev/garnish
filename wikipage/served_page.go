@@ -3,9 +3,11 @@ package wikipage
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"maps"
 	"strings"
 	"sync"
+	"time"
 
 	"example.com/garnish/app/servedpage"
 	"example.com/garnish/app/wikifs"
@@ -197,6 +199,7 @@ func (p *Page) servedCommands() servedpage.Commands {
 		"assign":     draft(p.openAssign),
 		"copy_link":  draft(p.copyDraftLink),
 		"signatures": draft(func(ref files.Ref) { p.closeServed(); p.signaturesOf(ref) }),
+		"send":       p.sendServed,
 		"translate": func(a servedpage.Args) {
 			p.closeServed()
 			changed, _ := a["changed"].(bool)
@@ -207,6 +210,19 @@ func (p *Page) servedCommands() servedpage.Commands {
 			if file := a.Text("path"); file != "" && a.Text("draft") != "" && p.access.Edit {
 				p.undoChange(files.Ref(a.Text("draft")), wikifs.DraftChange{Path: rooted(file), Status: a.Text("status")}, "“"+a.Text("title")+"”")
 			}
+		},
+		"bring_in": func(a servedpage.Args) {
+			ref, r := files.Ref(a.Text("draft")), wikifs.SyncResult{Head: a.Text("head"), Trunk: a.Text("trunk")}
+			raw, err := json.Marshal(a["choices"])
+			if err == nil {
+				err = json.Unmarshal(raw, &r.Choices)
+			}
+			if err != nil || ref == "" || len(r.Choices) == 0 {
+				log.Printf("wikipage: bring_in: no choices for the draft %q: %v", ref, err)
+				return
+			}
+			p.closeServed()
+			p.sendSync(ref, &r)
 		},
 		"new_draft":    func(servedpage.Args) { p.openEdit() },
 		"open_version": func(a servedpage.Args) { p.showVersion(of, version(a)) },
@@ -243,4 +259,35 @@ func texts(v any) (out []string) {
 		}
 	}
 	return out
+}
+
+// sendServed publishes a draft as the person chose in the plugin's page, now or at a set
+// time. A time that the server refuses leaves the page open.
+func (p *Page) sendServed(a servedpage.Args) {
+	ref, w := files.Ref(a.Text("draft")), p.wiki
+	yes := func(name string) bool { on, _ := a[name].(bool); return on }
+	// A minor correction changes nothing worth a change log entry.
+	o := wikifs.PublishOptions{MinorCorrection: yes("minor"), SkipChangeLogs: yes("minor") || yes("unlogged")}
+	if ref == "" {
+		return
+	}
+	if !yes("later") {
+		p.closeServed()
+		p.sendPublish(ref, o)
+		return
+	}
+	at, _ := time.Parse(time.RFC3339, a.Text("at"))
+	view := p.servedPage.view
+	p.scheduleDraft(ref, at, a.Text("head"), o, func(why string) {
+		switch {
+		case p.wiki != w:
+		case why != "":
+			p.opts.Notify.Error(draftTopic+string(ref), "“"+p.draftName(ref)+"” was not scheduled: "+why)
+			if view != nil {
+				view.Refresh()
+			}
+		case p.servedPage.view == view:
+			p.closeServed()
+		}
+	})
 }

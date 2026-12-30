@@ -41,15 +41,6 @@ func (r *rig) toldOf(want string) {
 	})
 }
 
-func (r *rig) last(op string) map[string]any {
-	r.Helper()
-	list := r.srv.Requests(op)
-	if len(list) == 0 {
-		r.Fatalf("no %s was sent", op)
-	}
-	return list[len(list)-1].Body
-}
-
 // does runs a command as a page of the plugin does, about the page in front.
 func (r *rig) does(command string, a servedpage.Args) {
 	r.p.servedCommands()[command](a)

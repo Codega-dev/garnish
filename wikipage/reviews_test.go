@@ -9,6 +9,7 @@ import (
 
 	"example.com/garnish/app/collab"
 	"example.com/garnish/app/discussion"
+	"example.com/garnish/app/wikifs"
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
@@ -437,7 +438,7 @@ func TestUnresolvedPublishLeadsToTheSuggestion(t *testing.T) {
 	r := open(t, setup{srv: suggestOnAbout})
 	r.draft("d1")
 	r.page("/guides/setup.md")
-	r.p.sendPublish("d1") // suggested after the dialog looked
+	r.p.sendPublish("d1", wikifs.PublishOptions{}) // suggested after the dialog looked
 	r.showing("/about.md")
 	r.until("the notice", func() bool { return r.notice() != "" })
 	contains(t, "notice", r.notice(), "suggested edits")

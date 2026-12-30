@@ -74,7 +74,7 @@ func TestPublishFromTheList(t *testing.T) {
 	r.draft("d1")
 	r.p.OpenDrafts()
 	r.onDraft("d1", "publish")
-	r.press("wiki-ask-ok")
+	r.sends("d1")
 	r.until("it to be published", func() bool { return r.p.draftRow("d1") == nil && r.p.ref == "" })
 	r.until("the page behind", func() bool { return r.p.active != "" })
 	if !r.p.DraftsShown() || h.url != "#/?view=drafts" {
@@ -86,7 +86,7 @@ func TestPublishFromTheList(t *testing.T) {
 		}
 	})
 	r.onDraft("d2", "publish")
-	r.press("wiki-ask-ok")
+	r.sends("d2")
 	r.until("why not", func() bool { return strings.Contains(r.notice(), "1 problem to fix") })
 	if r.p.DraftsShown() || h.url == "#/?view=drafts" {
 		t.Errorf("list %v at %q", r.p.DraftsShown(), h.url)

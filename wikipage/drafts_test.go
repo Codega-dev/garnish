@@ -128,6 +128,7 @@ func TestPublish(t *testing.T) {
 	r.press("wiki-publish")
 	contains(t, "question", r.text("wiki-ask-body"), "unsaved text", "About us")
 	r.press("wiki-ask-ok")
+	r.sends("d1")
 	r.until("the published pages", func() bool { return r.p.ref == "" && r.p.active == "/about.md" })
 	src, _ := r.srv.Page("", "about.md")
 	contains(t, "published", src, "New: Who we are.")
@@ -156,6 +157,7 @@ func TestRefusedPublishes(t *testing.T) {
 		{"unresolved", map[string]any{"status": "unresolved", "suggestions": []any{map[string]any{"path": "about.md", "count": 2}, map[string]any{"path": "guides/setup.md", "count": 0, "unreadable": true}}},
 			"suggested edits", []string{"About us: suggested edits", "Setup guide: its comments and suggestions could not be read, so there may be some"}},
 		{"conflict", map[string]any{"status": "conflict", "files": []any{map[string]any{"path": "about.md"}}}, "also changed since", []string{"About us: changed on both sides"}},
+		{"change log", map[string]any{"status": "change_log", "change_logs": []any{map[string]any{"title": "Crew book", "page": "guides/_index.md", "pages": []any{"about.md"}}}}, "do not say what changed", []string{"Crew book: About us"}},
 		{"moved", map[string]any{"status": "moved"}, "somebody saved to it", nil},
 		{"trunk_moved", map[string]any{"status": "trunk_moved"}, "Try again", nil},
 	} {
@@ -163,7 +165,7 @@ func TestRefusedPublishes(t *testing.T) {
 			r.srv.Answer = func(op string, _ map[string]any) (int, any, bool) { return 200, c.body, op == "draft.publish" }
 		})
 		r.press("wiki-publish")
-		r.press("wiki-ask-ok")
+		r.sends("d1")
 		r.until(c.name, func() bool { return strings.Contains(r.notice(), c.want) })
 		if got := r.rows("wiki-notice-list"); strings.Join(got, "|") != strings.Join(c.rows, "|") {
 			t.Errorf("%s: rows = %q, want %q", c.name, got, c.rows)
@@ -179,13 +181,13 @@ func TestRefusedPublishes(t *testing.T) {
 		}
 	})
 	r.press("wiki-publish")
-	r.press("wiki-ask-ok")
+	r.sends("d1")
 	r.until("the row", func() bool { return len(r.rows("wiki-notice-list")) == 1 })
 	r.row(r.widget("wiki-notice-list").(*inputs.Tree), "About us: suggested edits")
 	r.showing("/about.md")
 	stop := r.refuse("draft.publish", http.StatusBadGateway, "NOT_ALLOWED", "publishers only")
 	r.press("wiki-publish")
-	r.press("wiki-ask-ok")
+	r.sends("d1")
 	r.until("the refusal", func() bool { return strings.Contains(r.notice(), "publishers only") })
 	stop()
 	r.action("Close")
@@ -563,7 +565,7 @@ func TestTheBarNamesTheDraft(t *testing.T) {
 	}
 	r.draft("d0")
 	before := name()
-	r.p.sendPublish("d0")
+	r.p.sendPublish("d0", wikifs.PublishOptions{})
 	r.until("the published pages", func() bool { return r.p.ref == "" && r.p.active != "" && len(r.p.drafts) == 1 })
 	name()
 	r.draft("d1") // in the same place of the list

@@ -79,8 +79,8 @@ person is bound.
 
 Most of what shows beside the wiki's pages is served by omni's wiki plugin and drawn by
 [servedpage](servedpage.md): the problems, a page's history, the dialogs of a draft
-(rename, assign, its changes), the list of drafts and the languages. What each shows and
-what can be done in it is the plugin's to say
+(publish, rename, assign, its changes, the questions of a sync), the list of drafts and
+the languages. What each shows and what can be done in it is the plugin's to say
 ([omni's page](../../../../omni/docs/kb/plugins/wiki/wiki.md)); wikipage gives it a dialog
 or the place of the pages, and carries out its commands. The kinds, their parameters, the
 commands and the slots are in the package's documentation (`wikipage/doc.go`).
@@ -285,14 +285,40 @@ The published listing and its search leave hidden pages out, as `wiki.tree` does
 hidden page opens by its address. In a draft hidden pages are listed dimmed.
 
 The bar shows what stands between the draft and its publication: errors, missing
-signatures and pending suggestions, the suggestions with their number once every page that has any is
+signatures, pending suggestions and the time it is set to be published at, the suggestions with their number once every page that has any is
 open (the server counts both halves of a replacement, a page counts one). What it says of errors includes the page in
 front as it stands, which is what the badge beside it counts: errors in unsaved
 text, or older ones that are published already and do not stop the draft. A page
 that is read again is checked again and keeps its count until then. A refused publish lists the pages at fault,
 and each opens. One refused for suggestions goes to the first of them.
 
-### What a draft changes
+### Publishing
+
+Publish saves first, after asking, and opens a dialog (the plugin's page `draft_publish`)
+that says what the server would refuse now
+(`wiki.draft.publish_check`): errors, suggested edits and missing signatures, with a row
+for each page that opens it. They keep Publish off. Three things are the publisher's to
+decide:
+
+- where the server allows it, a tick publishes pages short of signatures as a minor
+  correction, which keeps the signatures the published ones have;
+- when the change log of a guide says nothing of the change, a tick publishes without an
+  entry. A minor correction owes none;
+- "At a set time" schedules the draft (`wiki.draft.schedule`), where the server can. The
+  dialog of a scheduled draft opens at its time, to change or cancel it; editors who do
+  not publish cancel it in the ⋮ menu.
+
+It also names what goes along: open comments, which are gone with the draft, and
+translations that stay as they are. The dialog only advises: when the check fails it can be
+published all the same, and a refusal shows in the bar.
+
+### Changes from the published pages, and back
+
+"Bring in published changes" in the ⋮ menu, or beside a publish that met a conflict,
+merges what was published since into the draft (`wiki.draft.sync`, `syncing.go`). Where
+both changed the same text the draft keeps its own and the published text is a suggestion
+beside it. What cannot be one, such as a setting or a page deleted on one side, a dialog
+asks about.
 
 "Changes in this draft…" lists the files the draft changes. A change can be undone there,
 and a deleted page brought back (`wiki.draft.revert`).
