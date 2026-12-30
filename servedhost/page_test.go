@@ -31,6 +31,8 @@ func (stock *Stock) Build() {
 	stock.AddChild(stock_all)
 	stock_remove := inputs.NewButton("stock-remove", "Remove")
 	stock.AddChild(stock_remove)
+	stock_count := inputs.NewTextInput("stock-count")
+	stock.AddChild(stock_count)
 	stock_back := inputs.NewButton("stock-back", "Back")
 	stock.AddChild(stock_back)
 }
@@ -40,11 +42,12 @@ const StockBindings = ` + "`" + `{
   "Records": [{"Target": "stock-root", "List": "stock-all", "Fields": [{"Target": "stock-note", "Column": "note"}]}],
   "Wires": [
     {"SenderID": "stock-remove", "Signal": "Clicked", "Command": "stock.remove", "Confirm": {"Title": "Remove it?", "Body": {"Value": "It is gone then."}, "OK": "Remove"}},
+    {"SenderID": "stock-count", "Signal": "Changed", "Wait": 60000, "Command": "stock.count", "Args": [{"Name": "count", "Widget": "stock-count"}]},
     {"SenderID": "stock-back", "Signal": "Clicked", "Command": "close"}
   ]
 }` + "`"
 
-var words = servedpage.NewVocabulary("Label", "Container", "Button")
+var words = servedpage.NewVocabulary("Label", "Container", "Button", "TextInput")
 
 // shop is a server with the page, unless it is without.
 type shop struct {
@@ -171,6 +174,16 @@ func TestPage(t *testing.T) {
 	if !r.closed {
 		t.Error("the page's way back does nothing")
 	}
+}
+
+// What was typed just before the screen goes away is with the server all the same.
+func TestPage_ClosedWhileSomebodyTypes(t *testing.T) {
+	s := &shop{}
+	r := open(t, s)
+	r.until("the page and its rows", r.says("Three left"))
+	core.FindByID(r.page, "stock-count").(*inputs.TextInput).SetText("4")
+	core.FireUnmount(r.page)
+	r.until("what was typed", func() bool { return s.times("stock.count") == 1 })
 }
 
 // Where the owner has no page the screen says so, leads back, and shows the page once the

@@ -74,6 +74,8 @@ type rows struct {
 	// in its place among the others stays too. keys are theirs, in order.
 	flat bool
 	keys []string
+	// held tells that somebody is typing in the card of a row.
+	held func(key string) bool
 	// grows says that all rows come in one window however many there are (List.First).
 	grows bool
 
@@ -185,7 +187,7 @@ func (r *rows) list(a Answer, offset int) inputs.Page {
 
 // change brings the cards to the rows of a, and reports false when they have to be made
 // again: there are more than one window has. The card of a row that has moved past others is
-// made again; as few are as can be.
+// made again; as few are as can be, and those that somebody is typing in last.
 func (r *rows) change(a Answer) bool {
 	if a.Total != nil && *a.Total > len(a.Rows) || len(r.keys) > r.limit && r.limit > 0 && !r.grows {
 		return false
@@ -194,7 +196,7 @@ func (r *rows) change(a Answer) bool {
 	for i, row := range a.Rows {
 		now[i] = row.Key
 	}
-	was, stay := r.keys, inOrder(r.keys, now)
+	was, stay := r.keys, inOrder(r.keys, now, r.held)
 	r.keys, r.last, r.got = now, &a, r.about
 	for _, k := range was {
 		if !stay[k] {
@@ -211,23 +213,29 @@ func (r *rows) change(a Answer) bool {
 	return true
 }
 
-// inOrder are the keys that was and now have in the same order, as many as there can be.
-func inOrder(was, now []string) map[string]bool {
+// inOrder are the keys that was and now have in the same order: as many as there can be of those
+// that are held, and then of the others.
+func inOrder(was, now []string, held func(key string) bool) map[string]bool {
 	at := map[string]int{}
 	for i, k := range now {
 		at[k] = i
 	}
-	// long[i] is how many there are up to was[i], with it, and before[i] the last one before it.
+	// long[i] is how many there are up to was[i], with it, where one that is held counts more
+	// than all others, and before[i] the last one before it.
 	long, before, end := make([]int, len(was)), make([]int, len(was)), -1
 	for i, k := range was {
 		before[i] = -1
 		if _, there := at[k]; !there {
 			continue
 		}
-		long[i] = 1
+		counts := 1
+		if held != nil && held(k) {
+			counts += len(was)
+		}
+		long[i] = counts
 		for j := range i {
-			if long[j] >= long[i] && at[was[j]] < at[k] {
-				long[i], before[i] = long[j]+1, j
+			if long[j]+counts > long[i] && long[j] > 0 && at[was[j]] < at[k] {
+				long[i], before[i] = long[j]+counts, j
 			}
 		}
 		if end < 0 || long[i] > long[end] {

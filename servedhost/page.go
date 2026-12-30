@@ -116,7 +116,8 @@ func (p *Page) call(handler string, args map[string]any, done func(json.RawMessa
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(p.ctx, callTimeout)
+		// Not p.ctx: what is sent as the page closes, such as what was typed last, is carried out.
+		ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 		defer cancel()
 		raw, err := client.PluginCall(ctx, handler, args)
 		p.o.Post(func() {

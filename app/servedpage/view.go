@@ -80,6 +80,10 @@ type View struct {
 	menu *inputs.Menu // the last one opened
 	once Args         // what a "refresh" adds to the lists' own, while it asks
 
+	setting int // columns are being shown: what changes by that is no doing of the person's
+	typing  map[field]*typed
+	turn    []command // what waits for the server to have what is typed
+
 	missing bool // see Missing
 }
 
@@ -141,7 +145,8 @@ func (v *View) Width() string { return v.bindings.Width }
 // Gaps are the parts of the page that this application could not show.
 func (v *View) Gaps() []string { return slices.Clone(v.gaps) }
 
-// Close stops the page. Answers that are still to come are dropped.
+// Close stops the page. What is typed and what waits for that goes to the server still.
+// Answers that are still to come are dropped.
 func (v *View) Close() {
 	v.over = true
 	v.all.close()
@@ -217,6 +222,8 @@ func (v *View) setColumn(w core.Widget, f Field, value any) {
 	if isMarked {
 		value = marks.Text
 	}
+	v.setting++
+	defer func() { v.setting-- }()
 	if spec.Name == "Text" {
 		setRuns(w, marks.runs())
 	}
@@ -287,7 +294,7 @@ func (s *scope) connect(w Wire) {
 	if s.connectCell(w, sender) {
 		// a signal about a cell
 	} else if subscribe == nil || !subscribe(sender, func(row *inputs.RowActivated) {
-		if it := s.listAt(sender); it == nil || !it.filling {
+		if it := s.listAt(sender); s.setting == 0 && (it == nil || !it.filling) {
 			s.run(w, row)
 		}
 	}) {
@@ -340,16 +347,16 @@ func (s *scope) run(w Wire, row *inputs.RowActivated) {
 		s.offer(w, row)
 		return
 	}
-	args := s.args(w.Args, row)
+	c := command{s, w, s.args(w.Args, row), row}
 	if q := w.Confirm; q != nil {
 		if s.o.Confirm == nil {
 			return
 		}
 		body := s.args([]Arg{q.Body}, row)[cmp.Or(q.Body.Name, "0")]
-		s.o.Confirm(Question{q.Title, text(body), q.OK}, func() { s.do(w, args, row) })
+		s.o.Confirm(Question{q.Title, text(body), q.OK}, func() { s.inTurn(c) })
 		return
 	}
-	s.settle(w, func() { s.do(w, args, row) })
+	s.settle(c)
 }
 
 func (s *scope) do(w Wire, args Args, row *inputs.RowActivated) {
@@ -381,25 +388,23 @@ func (s *scope) do(w Wire, args Args, row *inputs.RowActivated) {
 		if w.Answer != "" {
 			s.waiting(w.Answer)
 		}
+		sent := s.sending(w)
 		s.o.Call(w.Command, args, func(raw json.RawMessage, err error) {
 			if s.over() {
 				return
 			}
-			var a struct{ Message string }
-			if err != nil {
-				a.Message = err.Error()
-			} else if json.Unmarshal(raw, &a) != nil {
-				a.Message = "" // an answer without a message says nothing
-			}
-			if say := s.o.Commands["message"]; say != nil && a.Message != "" {
-				say(Args{"text": a.Message, "error": err != nil})
-			}
+			defer s.goOn()
+			sent(err)
+			s.tell(raw, err)
 			s.took(w, raw, err)
 			if err == nil {
 				s.then(w, row, raw)
 			}
 		})
+		return
 	}
+	s.sending(w)(nil)
+	s.goOn()
 }
 
 // expand opens or closes a row of the list id.

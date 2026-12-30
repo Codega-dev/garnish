@@ -10,8 +10,9 @@ import (
 
 // wait is something that is to happen on the page at a time.
 type wait struct {
-	at time.Time
-	do func()
+	at    time.Time
+	do    func()
+	typed *command // what sends what somebody typed, nil for anything else
 }
 
 // now is a variable for tests.
@@ -22,7 +23,7 @@ func (s *scope) later(name string, d time.Duration, do func()) {
 	if s.waits == nil {
 		s.waits = map[string]wait{}
 	}
-	s.waits[name] = wait{now().Add(d), do}
+	s.waits[name] = wait{at: now().Add(d), do: do}
 }
 
 // tick runs what is due.
@@ -45,11 +46,17 @@ func (s *scope) soon(it *list, a Answer) {
 	s.later(name, time.Duration(max(a.Again, 1))*time.Second, func() { s.askAgain(it) })
 }
 
-// settle runs do once the wire has been quiet for w.Wait, or now when it does not wait.
-func (s *scope) settle(w Wire, do func()) {
+// settle runs c in its turn: now, or once its wire has been quiet for Wire.Wait.
+func (s *scope) settle(c command) {
+	w := c.wire
 	if w.Wait <= 0 {
-		do()
+		s.inTurn(c)
 		return
 	}
-	s.later("wire "+w.SenderID+" "+w.Signal+" "+w.Command+strconv.Itoa(w.Wait), time.Duration(w.Wait)*time.Millisecond, do)
+	s.typed(w)
+	name := "wire " + w.SenderID + " " + w.Signal + " " + w.Command + strconv.Itoa(w.Wait)
+	s.later(name, time.Duration(w.Wait)*time.Millisecond, func() { s.inTurn(c) })
+	at := s.waits[name]
+	at.typed = &c
+	s.waits[name] = at
 }

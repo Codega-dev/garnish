@@ -176,9 +176,13 @@ func TestInOrder(t *testing.T) {
 	for _, c := range []struct{ was, now, stay string }{
 		{"", "ab", ""}, {"ab", "", ""}, {"abc", "abc", "abc"}, {"abc", "cab", "ab"}, {"abcd", "bdca", "bc"}, {"abc", "xay", "a"}, {"abcde", "eabcd", "abcd"},
 	} {
-		got := inOrder(strings.Split(c.was, ""), strings.Split(c.now, ""))
+		got := inOrder(strings.Split(c.was, ""), strings.Split(c.now, ""), nil)
 		if len(got) != len(c.stay) {
 			t.Errorf("%s to %s: %v stay, want %s", c.was, c.now, got, c.stay)
 		}
+	}
+	got := inOrder([]string{"a", "b", "c", "d"}, []string{"b", "c", "d", "a"}, func(k string) bool { return k == "a" })
+	if len(got) != 1 || !got["a"] {
+		t.Errorf("%v stay, want the one that is held", got)
 	}
 }

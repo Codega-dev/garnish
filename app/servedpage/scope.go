@@ -33,6 +33,7 @@ type scope struct {
 	selected map[string]map[string]any
 	answered map[string]map[string]any // the columns of the lists' last answers
 	set      map[Field]bool            // what is set only once, and was
+	said     map[told]said             // what the lists last said that text fields hold
 	wished   map[string]string         // what a choice shall show once it has options, by its id
 	cards    []*scope
 	stops    []func() // what it hears of the server
@@ -141,6 +142,11 @@ func (s *scope) fill(l List) {
 			return
 		}
 		it.flat = true
+		it.held = func(key string) bool {
+			return slices.ContainsFunc(s.cards, func(c *scope) bool {
+				return c.card == l.Card && c.row != nil && string(c.row.Key) == key && c.holdsTyped()
+			})
+		}
 		it.start = func() {
 			w.SetSource(it.rows, func() (core.Widget, func(data.Row)) { return s.newCard(l) })
 		}
@@ -306,6 +312,7 @@ func (s *scope) close() {
 		stop()
 	}
 	s.stops = nil
+	s.forgetTyped()
 	for _, c := range slices.Clone(s.cards) {
 		c.close()
 	}
@@ -370,7 +377,7 @@ func (s *scope) show(id string, selected bool, card string, columns map[string]a
 			continue
 		}
 		for _, f := range r.Fields {
-			if s.page.cards[f.Target] != card || s.set[f] {
+			if s.page.cards[f.Target] != card || s.set[f] || s.typedIn(id, selected, f, columns) {
 				continue
 			}
 			if _, failed := columns["error"]; f.Once && !failed {

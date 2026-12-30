@@ -94,7 +94,16 @@ goroutine of the user interface. The server decides whether the person may call 
   closed stay so. It stops with the answer that leaves `again` out, not with a question that failed, and while the page is not on
   the screen.
 - **`Wait`** on a wire holds it until nothing more came for so many milliseconds, for a field
-  that is typed in. **`Menu`** has the person choose
+  that is typed in. Until the server has what was typed, and longer when it refuses it, no list
+  writes over the field, and what the person presses next waits for it. So a page may keep what
+  is typed on the server and ask its lists again meanwhile.
+- **What is typed stays** also in a text field without such a wire, for as long as the list says
+  the same of it as before, or cannot be asked. A card that somebody types in is not made again
+  when its row moves among others that can move instead. When a list has other arguments, or
+  another row of it is selected, the field shows what it holds now; what was typed until then
+  goes to the server first, and so it does when the page is closed.
+- **What a column sets** runs no wire: a signal is something that the person did.
+- **`Menu`** has the person choose
   what a wire does; an entry is there `When` its argument holds something, and one without a
   command is a line to read.
 - **The keyboard** goes to the first text field that `toggle` shows, and a host that opens a

@@ -113,7 +113,7 @@ type Wire struct {
 	// lists again. An error ends it. An Arg takes from the answer with Answer.
 	Then Steps
 	// Wait is for how many milliseconds nothing more may have come before it runs, for a
-	// field that somebody types in.
+	// field that somebody types in: see typed.go.
 	Wait int
 	// Menu is what the person chooses from, in place of a Command.
 	Menu []Choice
