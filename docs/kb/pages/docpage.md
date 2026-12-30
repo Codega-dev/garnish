@@ -33,7 +33,9 @@ Set `Page.Options` before `Wire`. Every field is optional.
 | `CollabChannel` | names the relay channel for a path; the version of the edits and messages goes behind it (`collab.ChannelName`) | `doc.` and the path |
 | `OnReviewStatus` | hears that comments or suggestions wait, are stored, or could not be | nothing |
 | `ConfigureMarkdown` | changes each markdown editor before its text is parsed: flavor, validators, image store, front-matter panel, and the editor's look; with the `EditorPage` variant the document fills its pane, without mat and frame, and the front matter is a flat strip across it | the page's settings, panel hidden |
+| `OnLink` | opens a link clicked in the text of a markdown document | links do nothing |
 | `OnActivePath` | hears which path is in front, `""` for none | nothing |
+| `BeforeSave` | may change the text of a document just before it is saved | nothing |
 | `OnDirty` | hears that a document's text starts or stops differing from what is saved | nothing |
 | `OnOpenError` | takes a file that could not be opened; true means the host shows it | the page's alert |
 | `Author` | the signed-in person's id, who signs comments and co-edits | the operating system's user |
@@ -50,7 +52,8 @@ And on the page itself:
 - `Header` is a hidden container above the tabs for the host's own widgets.
 - `SetTabs(false)` shows one document at a time, without tabs: what opens takes the
   place of what shows. A document with unsaved text stays, and then both have tabs.
-- `ScrollBack` puts a document that opens back to where it was left, once it is laid out.
+- `ScrollBack` puts a document that opens back to where it was left (`ScrollOffset`),
+  once it is laid out.
 - `ToggleComments` shows the comments of the document in front or puts them away;
   `CommentsShown` and `HasComments` say how it stands. See [Comment margin](#comment-margin).
 - `SetEditable` turns editing off and on for the whole page while it runs. Off
@@ -191,6 +194,10 @@ The row above the files has the title and, while the page is editable and the ex
 its `OnNewFile` and `OnNewFolder` hooks, a button for each. The explorer's own strip for them is
 off (`FileExplorer.HideToolbar`). A hook that `ConfigureExplorer` takes away takes its
 button along.
+
+`ExplorerHeader` is an empty, hidden container between the title "Pages" and the list, for
+what the host chooses the list by. wikipage puts its
+[repository picker](wikipage.md#several-repositories) there.
 
 ## Narrow windows
 

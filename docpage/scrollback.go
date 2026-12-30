@@ -47,3 +47,12 @@ func (p *Page) comeBack() {
 		}
 	}
 }
+
+// ScrollOffset is how far the document open at file is scrolled, for ScrollBack; 0
+// when none is open there.
+func (p *Page) ScrollOffset(file string) int {
+	if ed := p.editorByPath[file]; ed != nil {
+		return ed.ScrollOffset()
+	}
+	return 0
+}

@@ -32,12 +32,18 @@ type Options struct {
 	// ConfigureMarkdown runs for each markdown file as it opens, before the
 	// text is parsed.
 	ConfigureMarkdown func(MarkdownSetup)
+	// OnLink opens a link that is clicked in the text of the markdown file at path. Nil
+	// leaves links alone.
+	OnLink func(path string, t core.LinkTarget)
 	// OnActivePath runs when another tab comes to the front, with its path; ""
 	// means no tab is open.
 	OnActivePath func(path string)
 	// OnDirty runs when the text of path starts or stops differing from what is
 	// saved.
 	OnDirty func(path string)
+	// BeforeSave runs on the UI goroutine just before the text of path is taken to be
+	// saved, by one save or by a save of all. It may change the text.
+	BeforeSave func(path string, ed *editors.Editor)
 	// RowFile is the file that a row of the explorer opens, for a backend whose rows are
 	// not the files they open; "" for none. Nil means the row's own path.
 	RowFile func(e files.FileEntry) string
@@ -95,6 +101,9 @@ type MarkdownSetup struct {
 	// Flavor.FrontMatter, give it a schema and call SetVisible(true); the page
 	// binds it to the editor.
 	Meta *editors.MetaPanel
+	// Toolbar is the one above the text. Add commands of the host to its
+	// PrefixCommands, and call Refresh when they change after the hook.
+	Toolbar *editors.EditorToolbar
 }
 
 // Opener builds the tab for one file: the widget the tab shows, and the editor

@@ -429,6 +429,7 @@ func (p *Page) openWith(e files.FileEntry, opened func(error)) {
 		p.FileRead(e.Path, data)
 		p.tabsMoving = false
 		p.guardUndo(ed)
+		p.commentByKey(ed)
 		p.signEdits(ed)
 		// The review first: peers who go live hold the same tree.
 		p.openReview(e.Path, ed, store, st, reviewErr)
@@ -503,6 +504,12 @@ func (p *Page) Header() *inputs.Container {
 	return c
 }
 
+// ExplorerHeader is Header's twin above the list of files, below its title.
+func (p *Page) ExplorerHeader() *inputs.Container {
+	c, _ := core.FindByID(p, "files-explorer-header").(*inputs.Container)
+	return c
+}
+
 // explorerRoots returns the page's top-level folders: the storage root, plus
 // whatever Options.ExtraRoots adds. It uses the FileExplorer's multi-root
 // support rather than a per-explorer overlay, so there is one file-explorer
@@ -545,8 +552,11 @@ func (p *Page) openEditorForPath(path, src string) (core.Widget, *editors.Editor
 		ed := pane.Editor()
 		ed.Path = path
 		WireImagePaste(ed)
+		if open := p.Options.OnLink; open != nil {
+			pane.onLink = func(t core.LinkTarget) { open(path, t) }
+		}
 		if p.Options.ConfigureMarkdown != nil {
-			p.Options.ConfigureMarkdown(MarkdownSetup{Path: path, Flavor: &fl, Editor: ed, Meta: pane.Meta()})
+			p.Options.ConfigureMarkdown(MarkdownSetup{Path: path, Flavor: &fl, Editor: ed, Meta: pane.Meta(), Toolbar: pane.Toolbar()})
 		}
 		if ed.Variant() == theme.EditorPage {
 			pane.fillWithPage()
@@ -1160,12 +1170,16 @@ func (p *Page) persistEditor(path, src string) {
 		p.notify.Warning(saveTopic+path, "Editing is off, so "+path+" was not saved")
 		return
 	}
+	ed := p.editorByPath[path]
+	if ed != nil && p.Options.BeforeSave != nil && src == ed.Source() {
+		p.Options.BeforeSave(path, ed)
+		src = ed.Source()
+	}
 	data, err := p.fileBytes(path, src)
 	if err != nil {
 		p.saveFailed(path, err)
 		return
 	}
-	ed := p.editorByPath[path]
 	var sent editors.SavePoint
 	if ed != nil {
 		sent = ed.SavePoint()
@@ -1360,6 +1374,9 @@ func (p *Page) saveAllBatch(b files.Batcher) (succeeded, failed int) {
 			continue
 		}
 		dirty = append(dirty, ed)
+		if p.Options.BeforeSave != nil {
+			p.Options.BeforeSave(path, ed)
+		}
 		at := ed.SavePoint()
 		data, err := p.fileBytes(path, at.Source)
 		if err != nil {

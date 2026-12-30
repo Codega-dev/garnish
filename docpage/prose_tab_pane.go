@@ -47,6 +47,13 @@ type ProseTabPane struct {
 	// counted is how many there were when they were last looked at.
 	open    bool
 	counted int
+	onLink  func(core.LinkTarget) // the host's (Options.OnLink), nil for none
+}
+
+func (p *ProseTabPane) followLink(t core.LinkTarget) {
+	if p.onLink != nil {
+		p.onLink(t)
+	}
 }
 
 // NewProseTabPane builds a prose tab pane: an unbound toolbar above a
@@ -55,6 +62,8 @@ type ProseTabPane struct {
 func NewProseTabPane(id string) *ProseTabPane {
 	p := &ProseTabPane{BaseWidget: core.NewBaseWidget(id)}
 	p.Build()
+	// The designer writes an icon's size as a number, which would not follow the theme.
+	core.FindByID(p, id+"-show-comments").(*inputs.Button).SetIconSize(theme.Active().Tokens.Space(theme.IconUnitMd))
 	// The margin is narrow, and the count beside its filter can need two lines.
 	if count, ok := core.FindByID(p, id+"-comments.thread-count").(*inputs.Label); ok {
 		count.Wrap = true

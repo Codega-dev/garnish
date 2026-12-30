@@ -115,4 +115,5 @@ func (proseTabPane *ProseTabPane) Build() {
 	suggest_reject.SubscribeClicked(func() { proseTabPane.settleHere(false) })
 	suggest_accept_all.SubscribeClicked(func() { proseTabPane.settleAll(true) })
 	suggest_reject_all.SubscribeClicked(func() { proseTabPane.settleAll(false) })
+	doc.SubscribeLinkActivated(func(v core.LinkTarget) { proseTabPane.followLink(v) })
 }

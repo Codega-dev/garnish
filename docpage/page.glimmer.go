@@ -57,6 +57,11 @@ func (page *Page) Build() {
 	files_explorer_close.SetTooltip("Close the list")
 	files_explorer_bar.AddChild(files_explorer_close)
 	files_explorer_slot.AddChild(files_explorer_bar)
+	files_explorer_header := inputs.NewContainer("files-explorer-header")
+	catalog.ApplyVariant(files_explorer_header, "Container", "Plain")
+	files_explorer_header.SetLayout(layout.NewVerticalLayout(0))
+	files_explorer_header.SetVisible(false)
+	files_explorer_slot.AddChild(files_explorer_header)
 	files_page_explorer := files.NewFileExplorer("files-page-explorer")
 	files_page_explorer.Resizable = false
 	files_page_explorer.HideToolbar = true
