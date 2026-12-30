@@ -3,7 +3,10 @@ package servedpage
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math/rand/v2"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -504,4 +507,133 @@ func TestFieldsThatAreSentTogether(t *testing.T) {
 	c.done(json.RawMessage(`{}`), nil)
 	r.want("the last", r.next("tasks.both").args, map[string]any{"name": "Lamps", "place": "shed"})
 	r.want("nothing is left over", len(r.calls), 0)
+}
+
+const manyPage = `package views
+
+type Many struct{}
+
+func (many *Many) Build() {
+	how := inputs.NewTextInput("how")
+	many.AddChild(how)
+	colour := inputs.NewTextInput("colour")
+	many.AddChild(colour)
+	all := inputs.NewContainer("all")
+	many.AddChild(all)
+	card := inputs.NewContainer("card")
+	all.AddChild(card)
+	note := inputs.NewTextInput("note")
+	card.AddChild(note)
+	done := inputs.NewCheckbox("done", "Done")
+	card.AddChild(done)
+	save := inputs.NewButton("save", "Save")
+	many.AddChild(save)
+}
+
+const ManyBindings = ` + "`" + `{
+  "Lists": [{"Target": "all", "Card": "card", "Handler": "tasks.notes"}],
+  "Records": [{"List": "all", "Selected": true, "Fields": [{"Target": "note", "Column": "note", "Property": "Text"}]}],
+  "Wires": [
+    {"SenderID": "how", "Signal": "Changed", "Wait": 300, "Command": "tasks.how", "Args": [{"Name": "how", "Widget": "how"}, {"Name": "colour", "Widget": "colour"}], "Then": []},
+    {"SenderID": "how", "Signal": "Changed", "Wait": 100, "Command": "message", "Args": [{"Name": "text", "Widget": "how"}]},
+    {"SenderID": "how", "Signal": "Changed", "Command": "tasks.count", "Args": [{"Name": "how", "Widget": "how"}], "Then": []},
+    {"SenderID": "colour", "Signal": "Changed", "Command": "tasks.how", "Args": [{"Name": "how", "Widget": "how"}, {"Name": "colour", "Widget": "colour"}]},
+    {"SenderID": "note", "Signal": "Changed", "Wait": 500, "Command": "tasks.note", "Args": [{"Name": "key", "FromKey": true}, {"Name": "note", "Widget": "note"}]},
+    {"SenderID": "done", "Signal": "Changed", "Command": "tasks.done", "Args": [{"Name": "key", "FromKey": true}, {"Name": "how", "Widget": "how"}]},
+    {"SenderID": "save", "Signal": "Clicked", "Command": "tasks.file", "Then": []}]}` + "`" + `
+`
+
+// Whatever is typed, ticked, pressed, listed and answered, in whichever order: once the server
+// has answered all, nothing waits any more, and what is pressed then goes out.
+func TestNothingWaitsForGood(t *testing.T) {
+	for seed := range uint64(300) {
+		after := tickAt(t)
+		r := open(t, manyPage)
+		dice := rand.New(rand.NewPCG(seed, 1))
+		at := time.Duration(0)
+		var log []string
+		note := func(format string, a ...any) { log = append(log, fmt.Sprintf(format, a...)) }
+		answer := func(i int) {
+			c := r.calls[i]
+			r.calls = slices.Delete(r.calls, i, i+1)
+			if c.handler == "tasks.notes" {
+				var rows []any
+				for _, k := range dice.Perm(3)[:dice.IntN(4)] {
+					rows = append(rows, map[string]any{"key": strconv.Itoa(k), "record": map[string]any{"note": strconv.Itoa(dice.IntN(3))}})
+				}
+				raw, _ := json.Marshal(map[string]any{"rows": rows})
+				note("%d rows", len(rows))
+				c.done(raw, nil)
+			} else if dice.IntN(3) == 0 {
+				note("%s refused", c.handler)
+				c.done(nil, errors.New("no"))
+			} else {
+				note("%s taken", c.handler)
+				c.done(json.RawMessage(`{}`), nil)
+			}
+			r.frame()
+		}
+		pass := func(d time.Duration) {
+			at += d
+			after(at)
+			r.frame()
+		}
+		in := func(id string) core.Widget {
+			if cards := core.FindByID(r.View, "all").Children(); len(cards) > 0 {
+				return core.FindByID(cards[dice.IntN(len(cards))], id)
+			}
+			return nil
+		}
+		for range 60 {
+			switch text := strconv.Itoa(dice.IntN(100)); dice.IntN(9) {
+			case 0:
+				note("how %s", text)
+				core.FindByID(r.View, "how").(*inputs.TextInput).SetText(text)
+			case 1:
+				note("colour %s", text)
+				core.FindByID(r.View, "colour").(*inputs.TextInput).SetText(text)
+			case 2:
+				if w, ok := in("note").(*inputs.TextInput); ok {
+					note("note %s", text)
+					w.SetText(text)
+				}
+			case 3:
+				if w, ok := in("done").(*inputs.Checkbox); ok {
+					note("tick")
+					w.SetChecked(!w.Checked())
+				}
+			case 4:
+				note("press")
+				core.FindByID(r.View, "save").(*inputs.Button).TriggerClick()
+			case 5:
+				note("refresh")
+				r.Refresh()
+			case 6:
+				pass(time.Duration(dice.IntN(400)) * time.Millisecond)
+			default:
+				if len(r.calls) > 0 {
+					answer(dice.IntN(len(r.calls)))
+				}
+			}
+		}
+		closed := seed%4 == 0
+		if closed {
+			r.Close()
+		}
+		for i := 0; i < 200 && (i < 5 || len(r.calls) > 0); i++ {
+			if !closed {
+				pass(time.Second)
+			}
+			if len(r.calls) > 0 {
+				answer(0)
+			}
+		}
+		if len(r.View.next) > 0 || len(r.turn) > 0 || r.isTyped() || r.isOut(func(command) bool { return true }) {
+			t.Fatalf("seed %d: %d changes and %d others wait for good, after %v", seed, len(r.View.next), len(r.turn), log)
+		}
+		if !closed {
+			core.FindByID(r.View, "save").(*inputs.Button).TriggerClick()
+			r.next("tasks.file")
+		}
+	}
 }
