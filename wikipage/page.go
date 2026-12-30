@@ -104,6 +104,7 @@ type Page struct {
 	creates string // the folder the New dialog creates in
 	review  reviewDialogs
 	aside   draftAside
+	printed wikifs.Printed // of the page that asks what of it to print
 	chat    core.Widget
 	phone   phone
 	tongues *LanguagesPane

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"path"
 	"strings"
 
 	"example.com/garnish/app/wikifs"
@@ -29,6 +30,18 @@ func (p *Page) savePDF() {
 		p.drawPDF(file, ed)
 		return
 	}
+	if mayPrintInPart(ed) {
+		d := wikifs.Printed{Path: file}
+		if isFolderPage(file) && path.Dir(file) != "/" {
+			d = wikifs.Printed{Folder: path.Dir(file)}
+		}
+		p.choosePrint(d, func() { p.serverPDF(file, ed) })
+		return
+	}
+	p.serverPDF(file, ed)
+}
+
+func (p *Page) serverPDF(file string, ed *editors.Editor) {
 	view := p.view
 	p.opts.Notify.Progress(pdfTopic, "Making the PDF…")
 	view.PDF(file, func(name string, data []byte, err error) {
@@ -45,8 +58,13 @@ func (p *Page) savePDF() {
 	})
 }
 
-// saveGuidePDF saves a whole guide as a PDF, as its pages are saved.
+// saveGuidePDF saves a guide as a PDF, as its pages are saved: all of it, or the pages
+// that the person chooses when its own page allows that.
 func (p *Page) saveGuidePDF(g wikifs.Guide) {
+	p.choosePrint(wikifs.Printed{Guide: g}, func() { p.wholeGuidePDF(g) })
+}
+
+func (p *Page) wholeGuidePDF(g wikifs.Guide) {
 	p.opts.Notify.Progress(pdfTopic, "Making the PDF of “"+g.Title+"”…")
 	p.view.GuidePDF(g, func(name string, data []byte, err error) {
 		if err != nil {

@@ -451,6 +451,35 @@ func TestServedPages_TheLanguages(t *testing.T) {
 	}
 }
 
+const printPage = `package views
+
+type PrintChoice struct{}
+
+func (printChoice *PrintChoice) Build() {
+	print_go := inputs.NewButton("print-go", "Generate PDF")
+	printChoice.AddChild(print_go)
+}
+
+const PrintChoiceBindings = ` + "`" + `{
+  "Title": "{title}",
+  "Wires": [
+    {"SenderID": "print-go", "Signal": "Clicked", "Command": "print", "Args": [{"Name": "exclude", "Value": ["en/deck/watch.md"]}]}]}` + "`" + `
+`
+
+// What is printed of a guide is chosen on the plugin's page, and the host makes the PDF.
+func TestServedPages_WhatToPrint(t *testing.T) {
+	r, saved := printing(t, func(s *wikifake.Server) {
+		s.Views = []map[string]string{{"kind": "print_choice", "source": printPage}}
+	})
+	r.menu("Save “Crew book” as PDF…")
+	r.until("the page", r.servedOpen)
+	r.press("print-go")
+	r.until("the PDF", func() bool { return len(saved) == 1 })
+	if got := r.leftOut(); got != "[en/deck/watch.md]" || r.servedOpen() {
+		t.Errorf("left out %q, open %v", got, r.servedOpen())
+	}
+}
+
 const syncQuestionsPage = `package views
 
 type SyncQuestions struct{}

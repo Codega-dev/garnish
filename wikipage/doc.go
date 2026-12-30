@@ -16,7 +16,7 @@
 // cannot be shown, says so in its place (servedpage.Open).
 //
 // In a dialog show "problems", "page_history", "draft_publish" (parameter
-// "name"), "sync_questions" (the
+// "name"), "print_choice" ("title", and what wiki.pdf.outline takes), "sync_questions" (the
 // "head", "trunk" and "choices" of a conflict, see wiki.draft.sync), "draft_changes",
 // "rename_draft" ("name") and "assign_draft" ("title", and "assigned", an address). Each
 // has the parameters "draft", "" for the published pages, and, where it is about the page
@@ -46,6 +46,7 @@
 //	              and later with at for a set time
 //	translate     starts a translation, as wiki.translate takes it: draft, pages, folder,
 //	              changed, languages, only
+//	print         the PDF that "print_choice" is about: exclude, the parts to leave out
 //	undo_change   takes back what a draft changes in a file, after asking: draft, path,
 //	              status, title
 //	bring_in      the published changes into a draft, as chosen where both changed the

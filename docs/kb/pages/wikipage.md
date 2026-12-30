@@ -79,8 +79,9 @@ person is bound.
 
 Most of what shows beside the wiki's pages is served by omni's wiki plugin and drawn by
 [servedpage](servedpage.md): the problems, a page's history, the dialogs of a draft
-(publish, rename, assign, its changes, the questions of a sync), the list of drafts and
-the languages. What each shows and what can be done in it is the plugin's to say
+(publish, rename, assign, its changes, the questions of a sync), what of a guide to print,
+the list of drafts and the languages. What each shows and what can be done in it is the
+plugin's to say
 ([omni's page](../../../../omni/docs/kb/plugins/wiki/wiki.md)); wikipage gives it a dialog
 or the place of the pages, and carries out its commands. The kinds, their parameters, the
 commands and the slots are in the package's documentation (`wikipage/doc.go`).
@@ -235,6 +236,18 @@ is the guides: their sections and pages in their order, in the language shown.
 - **invariant:** the rows of a guide have paths of their own (`app/wikifs/guides.go`).
   None reaches the server, a save or a tab: `WikiFS.RowPage` and `RowFolder` turn them
   into pages and folders first.
+
+### Printing a part
+
+A page, folder or guide whose own page has `partial: true` asks what of it to print: the
+pages of a guide by its sections, or the headings of a page. When pages that stay link to
+some that go, the links are listed before the PDF is made, with a way to put those back or
+to take the others out too. Without `partial`, or when the server cannot list the parts,
+the whole prints as before.
+
+A publish that the server holds because a guide's own page does not say what changed
+([omni's setting](../../../../omni/docs/kb/plugins/wiki/wiki.md#guide-files)) lists those
+pages in the bar, and can go on without.
 
 ## Drafts
 

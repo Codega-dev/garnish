@@ -224,6 +224,10 @@ func (p *Page) servedCommands() servedpage.Commands {
 			p.closeServed()
 			p.sendSync(ref, &r)
 		},
+		"print": func(a servedpage.Args) {
+			p.closeServed()
+			p.makePrint(texts(a["exclude"]))
+		},
 		"new_draft":    func(servedpage.Args) { p.openEdit() },
 		"open_version": func(a servedpage.Args) { p.showVersion(of, version(a)) },
 		"save_pdf":     func(a servedpage.Args) { p.savePDFOf(of, version(a)) },
