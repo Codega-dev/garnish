@@ -24,7 +24,7 @@ with the server's details in `details` and the folder for pictures of the
 pages in `shots`. `wikipage/wikireal` reads it, and skips when it is absent.
 It is removed when this program ends.
 
-`-omni` is omni's checkout, defaulting to `../omni`. It takes about two
+`-omni` is omni's checkout, defaulting to `../omni`. It takes about three
 minutes. omni's side needs a Postgres server on which it may create databases, named
 by `OMNI_E2E_DATABASE_URL`; its default is a local one.
 
@@ -38,7 +38,9 @@ by `OMNI_E2E_DATABASE_URL`; its default is a local one.
    screen that the plugin serves.
 3. `TestRealWiki` (`wikipage`) has the four of them do the whole job of a wiki, each in
    a window with a pointer and keys of its own. omni restarts in the middle. They see
-   each other's names, and a reader's PDF is the wiki's own. At the end the wiki gets a
+   each other's names, and a reader's PDF is the wiki's own. Eli has a list of questions
+   answered by a model that is made up, once omni's search plugin is there, and Rita may
+   not. At the end the wiki gets a
    second language and a guide, which a reader switches between, follows and prints. So this test is the last.
 
 Both tests have the build tag `wikireal`, and skip when the handoff file is absent. Their steps build
