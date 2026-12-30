@@ -156,6 +156,17 @@ func (s *Server) Speak(folders string) {
 	s.control(http.MethodPost, "/languages", url.Values{"folders": {folders}}, "")
 }
 
+// AddRepository gives the wiki a second repository of these pages, in which only the
+// named people have a role, and returns when they can read it: they are its editors.
+func (s *Server) AddRepository(name, title string, pages map[string]string, editors ...string) {
+	s.t.Helper()
+	body, err := json.Marshal(pages)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.control(http.MethodPost, "/repository", url.Values{"name": {name}, "title": {title}, "editor": editors}, string(body))
+}
+
 // PublishApp publishes the built web app in dir (an absolute path), which the server
 // then has at "/".
 func (s *Server) PublishApp(dir string) {

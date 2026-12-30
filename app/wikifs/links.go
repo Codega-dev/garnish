@@ -5,18 +5,25 @@ import (
 	"strings"
 )
 
-// Slug is a page path without its leading slash and .md: "dir/page".
+// Slug is a page path without its leading slash and .md: "dir/page". A deck of
+// slides keeps its ending: "dir/deck.ss".
 func Slug(p string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(p, "/"), ".md")
 }
 
 // SlugPath is the FS path of the page a slug names.
-func SlugPath(slug string) string { return "/" + strings.Trim(slug, "/") + ".md" }
+func SlugPath(slug string) string {
+	if slug = strings.Trim(slug, "/"); IsDeck(slug) {
+		return "/" + slug
+	}
+	return "/" + slug + pageExt
+}
 
 // CleanURL turns a slug into its clean URL: "/dir/page/" for a page, "/dir/"
-// for a folder page (_index or index) and "/" for the root.
+// for a folder page (_index or index) and "/" for the root. That of a deck can be
+// another page's too: PageURL knows.
 func CleanURL(slug string) string {
-	slug = strings.TrimSpace(slug)
+	slug = strings.TrimSuffix(strings.TrimSpace(slug), deckExt)
 	switch {
 	case slug == "_index" || slug == "index":
 		return "/"
@@ -63,14 +70,15 @@ func hrefPath(href string) string {
 }
 
 // PageForHref finds the page an internal link leads to among pages: the page
-// itself, else its folder page (_index, then index); "/" is the root page. A
-// percent-encoded link is also tried decoded.
+// itself, else its folder page (_index, then index); "/" is the root page. A deck
+// of slides is found by its name with its ending, and without it when no other page
+// has the name. A percent-encoded link is also tried decoded.
 func PageForHref(href string, pages []Page) (Page, bool) {
 	slug := SlugFromHref(href)
 	var candidates []string
 	switch {
 	case hrefPath(href) == "/":
-		candidates = []string{"_index", "index"}
+		candidates = []string{"_index", "index", "_index" + deckExt}
 	case slug == "":
 		return Page{}, false
 	default:
@@ -80,6 +88,9 @@ func PageForHref(href string, pages []Page) (Page, bool) {
 		}
 		for _, n := range names {
 			candidates = append(candidates, n, n+"/_index", n+"/index")
+		}
+		for _, n := range names {
+			candidates = append(candidates, n+deckExt, n+"/_index"+deckExt)
 		}
 	}
 	for _, c := range candidates {

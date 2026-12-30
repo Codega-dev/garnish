@@ -58,15 +58,27 @@ func languageOf(langs []Language, p string) *Language {
 
 // LinkTo is the link to write in the page at from to the one at to. It leaves the
 // language out where it leads there without: then a translation of the page needs no
-// other link.
+// other link. A data file's is its path.
 func (w *WikiFS) LinkTo(from, to string) string {
+	if IsDataFile(to) {
+		return linkEscaper.Replace(to)
+	}
 	langs, _ := w.Languages()
 	l := languageOf(langs, to)
+	url := CleanURL(Slug(to))
+	if IsDeck(to) {
+		w.mu.Lock()
+		url = deckURL(cleanPath(to), w.menu.pages)
+		w.mu.Unlock()
+	}
 	if l == nil {
-		return CleanURL(Slug(to))
+		return url
 	}
 	if at := languageOf(langs, from); l != &langs[0] && (at == nil || at.Code != l.Code) {
-		return CleanURL(Slug(to))
+		return url
+	}
+	if IsDeck(to) {
+		return strings.TrimPrefix(url, l.Folder)
 	}
 	return strings.TrimPrefix(CleanURL(strings.TrimSuffix(Slug(to), "-"+l.Code)), l.Folder)
 }

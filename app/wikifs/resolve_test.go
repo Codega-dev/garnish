@@ -70,3 +70,28 @@ func TestResolveLinkAsksOncePerVersion(t *testing.T) {
 		t.Errorf("after a failure: %q, %v, %d questions", got, err, asked)
 	}
 }
+
+// A redirect out of the pages at hand is an answer of its own: no page, and not missing.
+func TestResolveLinkMoved(t *testing.T) {
+	f := newFake(t, map[string]string{"a.md": "x"})
+	f.answer = func(op string, req map[string]any) (int, any, bool) {
+		if op != "page" || req["link"] == nil {
+			return 0, nil, false
+		}
+		return 200, map[string]any{"moved": "#/runbooks/night"}, true
+	}
+	w := New(f.url, "tok")
+	for range 2 { // asked, and remembered
+		var err error
+		answered := false
+		w.ResolveLink("", "/a.md", "/old/night", func(_ string, e error) { err, answered = e, true })
+		testwait.UntilDo(t, 5*time.Second, "the answer", w.Poll, func() bool { return answered })
+		var moved *ElsewhereError
+		if !errors.As(err, &moved) || moved.Address != "#/runbooks/night" {
+			t.Errorf("answered %v", err)
+		}
+	}
+	if page, known := w.LinkTarget("", "/a.md", "/old/night"); page != "" || known {
+		t.Errorf("the link's page is %q, known %v", page, known)
+	}
+}

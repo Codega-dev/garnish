@@ -196,6 +196,30 @@ func (w *WikiFS) addImage(c conn, draft files.Ref, slug, image, mediaType string
 	}
 }
 
+// ImportImage has the server get the picture at address, a http or https one, and put
+// it into the draft as an image of page p. image is its name without an extension. It
+// answers the reference the page must use.
+//
+// **On a plugin that fetches no pictures:** ErrNoImageLinks, and nothing was made.
+func (v *View) ImportImage(p, image, address string, done func(ref string, err error)) {
+	if v.ref == "" {
+		v.w.enqueue(func() { done("", ErrNoDraft) })
+		return
+	}
+	ask(v.w, "image.import", nil, map[string]any{"slug": Slug(cleanPath(p)), "ref": image, "url": address, "draft": string(v.ref)},
+		func(a struct {
+			Ref string `json:"ref"`
+		}, err error) {
+			switch {
+			case unknownHandler(err):
+				err = fmt.Errorf("%w: %w", ErrNoImageLinks, err)
+			case err == nil && a.Ref == "":
+				err = errors.New("wiki.image.import: the answer names no image")
+			}
+			done(a.Ref, err)
+		})
+}
+
 // unknownHandler reports whether err is a server's answer about a handler its
 // plugin does not have. omni looks at the caller's grants first, so whoever has a
 // grant for each handler by name is told that they may not, with no code of the

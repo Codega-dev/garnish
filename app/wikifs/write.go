@@ -56,8 +56,8 @@ func (w *WikiFS) single(op files.BatchOp, done func(error)) {
 // in between is refused. A rename writes the page's latest source at the new
 // path and removes the old one; if the host's copy was older than that source,
 // the new path keeps the old base, so saving that copy is refused. A folder
-// rename or remove covers every page beneath it, folder pages included. Only
-// pages move: a move that would break an image address is refused with
+// rename or remove covers every page and data file beneath it, folder pages
+// included. Only those move: a move that would break an image address is refused with
 // ErrImagesNotMoved, one of a signed page with ErrSigned, and other files in a
 // moved folder stay where they are. A moved page's comments go with it.
 //
@@ -128,7 +128,7 @@ func checkOp(op files.BatchOp) error {
 	invalid := &fs.PathError{Op: "save", Path: op.Path, Err: fs.ErrInvalid}
 	switch op.Kind {
 	case files.BatchWrite:
-		if !isPagePath(p) {
+		if !isFilePath(p) {
 			return ErrNotPage
 		}
 		if !utf8.Valid(op.Data) {
@@ -143,7 +143,7 @@ func checkOp(op files.BatchOp) error {
 		if p == "/" || n == "/" || strings.HasPrefix(n, p+"/") {
 			return invalid
 		}
-		if isPagePath(p) && !isPagePath(n) {
+		if isPagePath(p) && !isPagePath(n) || IsGuidePath(p) && !IsGuidePath(n) || IsDataFile(p) && !IsDataFile(n) {
 			return ErrNotPage
 		}
 	default:
@@ -152,7 +152,7 @@ func checkOp(op files.BatchOp) error {
 	return nil
 }
 
-func isPagePath(p string) bool { return strings.HasSuffix(p, ".md") && path.Base(p) != ".md" }
+func isPagePath(p string) bool { return strings.HasSuffix(p, Ext(p)) && fileName(p) != "" }
 
 func pathFailure(p string, err error) files.BatchResult {
 	return files.BatchResult{Err: err, PathErrs: map[string]error{p: err}}
@@ -222,7 +222,7 @@ func (pl *plan) read(p string) (pageAnswer, error) {
 	return pl.w.readPage(pl.j.conn, pl.j.draft, strings.TrimPrefix(p, "/"))
 }
 
-// under lists the pages beneath folder dir as the ops so far leave them, both
+// under lists the pages and data files beneath folder dir as the ops so far leave them, both
 // folder pages of a folder that has two included. A tree that does not name
 // them all (an older plugin's) is completed by asking for each name.
 func (pl *plan) under(dir string) ([]string, error) {
@@ -234,6 +234,11 @@ func (pl *plan) under(dir string) ([]string, error) {
 	for _, pg := range t.pages {
 		if strings.HasPrefix(pg.Path, dirPrefix(dir)) {
 			found[pg.Path] = true
+		}
+	}
+	for _, p := range t.data {
+		if strings.HasPrefix(p, dirPrefix(dir)) {
+			found[p] = true
 		}
 	}
 	for d := range t.dirs {
@@ -284,9 +289,9 @@ func (pl *plan) pendingUnder(dir string) bool {
 	})
 }
 
-// targets are the pages an op on p covers: p itself, or a folder's pages.
+// targets are the files an op on p covers: p itself, or what is in a folder.
 func (pl *plan) targets(p string) ([]string, error) {
-	if isPagePath(p) {
+	if isFilePath(p) {
 		if st := pl.pages[p]; st != nil && st.removed {
 			return nil, &fs.PathError{Op: "save", Path: p, Err: fs.ErrNotExist}
 		}
@@ -381,10 +386,10 @@ func (pl *plan) rename(from, to, owner string) error {
 			remember = answered
 		}
 	}
-	if hasSignedBlock(data) {
+	if isPagePath(from) && hasSignedBlock(data) {
 		return &fs.PathError{Op: "rename", Path: from, Err: ErrSigned}
 	}
-	if brokenByMove(string(data), strings.TrimPrefix(from, "/"), strings.TrimPrefix(to, "/")) {
+	if isPagePath(from) && brokenByMove(string(data), strings.TrimPrefix(from, "/"), strings.TrimPrefix(to, "/")) {
 		return &fs.PathError{Op: "rename", Path: from, Err: ErrImagesNotMoved}
 	}
 	if d := pl.pages[to]; d != nil && !d.removed {
@@ -439,7 +444,7 @@ func (pl *plan) apply(op files.BatchOp) error {
 		if err != nil {
 			return err
 		}
-		if !isPagePath(p) {
+		if !isFilePath(p) {
 			there, err := pl.under(n)
 			if err != nil {
 				return err
@@ -455,7 +460,7 @@ func (pl *plan) apply(op files.BatchOp) error {
 			}
 		}
 	}
-	if !isPagePath(p) {
+	if !isFilePath(p) {
 		pl.moved = append(pl.moved, op)
 	}
 	return nil
@@ -640,7 +645,7 @@ func (w *WikiFS) succeed(j *writeJob, pl *plan, ans saveAnswer) {
 	if same {
 		if len(j.ops) == 1 && j.ops[0].Kind == files.BatchWrite {
 			p := cleanPath(j.ops[0].Path)
-			if st := w.trees[j.draft]; st != nil && st.tree != nil && !isIndex(strings.TrimSuffix(p, ".md")) && st.tree.lists(path.Dir(p), p) {
+			if st := w.trees[j.draft]; st != nil && st.tree != nil && !IsFolderPage(p) && st.tree.lists(path.Dir(p), p) {
 				change = files.FSChange{Kind: files.FSChangeWrite, Path: p}
 			}
 		}
