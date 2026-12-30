@@ -163,12 +163,21 @@ func (p *ProseTabPane) fillSource(text string) {
 	}
 }
 
+// sourceWaiting reports whether something typed in the source is not in the document.
+func (p *ProseTabPane) sourceWaiting() bool {
+	s := &p.source
+	return s.on && (!s.due.IsZero() || s.why != "")
+}
+
 // commitSource puts what is typed in the source into the document. It reports false,
 // and says why under the toolbar, when that cannot be.
 func (p *ProseTabPane) commitSource() bool {
 	s, ed, box := &p.source, p.Editor(), p.SourceEditor()
 	if !s.on {
 		return true
+	}
+	if p.sourceWaiting() && !box.Editable() {
+		return false // it stays in the source, to be copied
 	}
 	s.due = time.Time{}
 	text, before := box.Source(), ed.Source()
@@ -203,7 +212,12 @@ func (p *ProseTabPane) syncSource() {
 		return
 	}
 	ed, box := p.Editor(), p.SourceEditor()
-	box.SetEditable(ed.Editable() && !ed.Suggesting)
+	if can := ed.Editable() && !ed.Suggesting; can != box.Editable() {
+		if ed.Editable() && !s.due.IsZero() {
+			p.commitSource() // what was typed until now
+		}
+		box.SetEditable(can)
+	}
 	switch now := time.Now(); {
 	case !s.due.IsZero() && (now.After(s.due) || dispatch.Focused() != core.Widget(box)):
 		p.commitSource()

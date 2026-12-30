@@ -70,6 +70,9 @@ func (p *Page) applyEditable(path string) {
 	if ed == nil {
 		return
 	}
+	if v := p.paneOf(path); v != nil && !on {
+		v.ShowSource(false) // the button for it goes, and what is typed there is kept
+	}
 	ed.SetEditable(on)
 	if !on {
 		ed.SetSuggesting(false)

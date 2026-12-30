@@ -7,6 +7,7 @@ import (
 
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
@@ -148,5 +149,36 @@ func TestSourceView_Saves(t *testing.T) {
 	box.OnSave("", "")
 	if !strings.Contains(saved, "First new") {
 		t.Errorf("saved %q", saved)
+	}
+}
+
+// sourceTab opens a page with its source showing, in which " more" is typed and not in the
+// document yet.
+func sourceTab(t *testing.T) (*Page, *files.MemFS, *ProseTabPane) {
+	t.Helper()
+	p, mem, _ := memPage(t, map[string]string{"/a.md": sourceDoc, "/b.md": "b\n"}, Options{})
+	p.OpenPath("/a.md")
+	v := p.paneOf("/a.md")
+	v.ShowSource(true)
+	typeAfter(t, v.SourceEditor(), "First", " more")
+	return p, mem, v
+}
+
+func TestSourceView_EditingGoesOff(t *testing.T) {
+	p, _, v := sourceTab(t)
+	p.SetEditable(false)
+	if v.ShowsSource() || !strings.Contains(v.Editor().Source(), "First more") {
+		t.Errorf("the source shows: %v, and the document is %q", v.ShowsSource(), v.Editor().Source())
+	}
+}
+
+func TestSourceView_SuggestingKeepsWhatWasTyped(t *testing.T) {
+	p, ed, box := sourcePane(t, sourceDoc)
+	p.ShowSource(true)
+	typeAfter(t, box, "First", " more")
+	ed.SetSuggesting(true)
+	p.syncSource()
+	if box.Editable() || !strings.Contains(ed.Source(), "First more") {
+		t.Errorf("editable %v, source %q", box.Editable(), ed.Source())
 	}
 }
