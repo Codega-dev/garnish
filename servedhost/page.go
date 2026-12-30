@@ -52,7 +52,8 @@ const callTimeout = 2 * time.Minute
 // cannot be shown, the Page says so (servedpage.Open). Its shape is declared in
 // page.glimmer.go.
 //
-// **invariant:** an answer to somebody who has signed out since is dropped. One that comes once
+// **invariant:** an answer to somebody who has signed out since shows nothing until they are
+// signed in again with the same key, and is dropped for anybody else. One that comes once
 // the Page is unmounted reaches no widget (servedpage.View), and what was typed after that
 // call is sent.
 type Page struct {
@@ -62,7 +63,8 @@ type Page struct {
 	view *servedpage.View
 	yes  func() // to the question that is open
 
-	shown func() // after an answer, nil for nobody: see Sections
+	shown func()   // after an answer, nil for nobody: see Sections
+	held  []func() // the answers that came while nobody was signed in, see resume
 
 	ctx  context.Context // ends with the page
 	stop context.CancelFunc
@@ -74,6 +76,7 @@ func New(id string, o Options) *Page {
 	p.SetSelf(p)
 	p.ctx, p.stop = context.WithCancel(context.Background())
 	p.AddUnmountCancel(p.stop)
+	p.OnUpdate = p.resume
 	p.Build()
 	if o.Fit {
 		p.SetStretch(1, 0)
@@ -119,7 +122,11 @@ func (p *Page) show(view *servedpage.View) {
 // call is servedpage.Call as the person whose page it is.
 func (p *Page) call(handler string, args map[string]any, done func(json.RawMessage, error)) {
 	client := p.o.Client()
-	if client == nil || client.APIKey != p.key {
+	if client == nil {
+		p.held = append(p.held, func() { done(nil, errors.New("This was not sent, as you were signed out.")) })
+		return
+	}
+	if client.APIKey != p.key {
 		return
 	}
 	go func() {
@@ -128,15 +135,35 @@ func (p *Page) call(handler string, args map[string]any, done func(json.RawMessa
 		defer cancel()
 		raw, err := client.PluginCall(ctx, handler, args)
 		p.o.Post(func() {
-			if now := p.o.Client(); now == nil || now.APIKey != p.key || p.ctx.Err() != nil && (p.view == nil || p.Missing()) {
+			if p.ctx.Err() != nil && (p.view == nil || p.Missing()) {
 				return
 			}
 			if err != nil {
 				err = errors.New(plain(err))
 			}
-			done(raw, err)
+			if now := p.o.Client(); now == nil {
+				p.held = append(p.held, func() { done(raw, err) })
+			} else if now.APIKey == p.key {
+				done(raw, err)
+			}
 		})
 	}()
+}
+
+// resume gives the page the answers that came while nobody was signed in, once the person is
+// again: what they do next may wait for them. It drops them for anybody else.
+func (p *Page) resume() {
+	client := p.o.Client()
+	if len(p.held) == 0 || client == nil {
+		return
+	}
+	held := p.held
+	p.held = nil
+	for _, give := range held {
+		if client.APIKey == p.key {
+			give()
+		}
+	}
 }
 
 // plain is an error in the server's own words, without how it got here.

@@ -289,6 +289,45 @@ func TestPage_SignedOut(t *testing.T) {
 	}
 }
 
+// Who is signed out for a moment, and then is again as before, goes on. Nothing comes to the
+// screen meanwhile, and what is pressed then is not held up by what was on its way.
+func TestPage_SignedInAgain(t *testing.T) {
+	for what, sent := range map[string]bool{"signed out before the answer": true, "signed out before it is sent": false} {
+		t.Run(what, func(t *testing.T) {
+			s := &shop{hold: make(chan struct{})}
+			r := open(t, s)
+			goOn := sync.OnceFunc(func() { close(s.hold) })
+			t.Cleanup(goOn)
+			r.until("the page and its rows", r.says("Three left"))
+			core.FindByID(r.page, "stock-count").(*inputs.TextInput).SetText("4")
+			if !sent {
+				r.key = ""
+			}
+			r.press("stock-list")
+			if sent {
+				r.until("the change", s.begun.Load)
+				r.key = ""
+				goOn()
+				testwait.Until(t, 10*time.Second, "the answer", func() bool { return len(r.posts) > 0 })
+			}
+			r.step()
+			r.page.OnUpdate()
+			if len(r.notes) > 0 || s.times("stock.file") > 0 {
+				t.Errorf("signed out: said %v, asked %q", r.notes, s.asked)
+			}
+			r.key = "a-key"
+			r.page.OnUpdate()
+			if !sent {
+				if len(r.notes) != 1 {
+					t.Errorf("said %v of what was not sent", r.notes)
+				}
+				r.press("stock-list")
+			}
+			r.until("what is pressed", func() bool { return s.times("stock.file") == 1 })
+		})
+	}
+}
+
 func TestGaps(t *testing.T) {
 	gaps, err := Gaps("stock", "stock", stock, words)
 	if err != nil || len(gaps) > 0 {
