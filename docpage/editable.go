@@ -125,7 +125,7 @@ func (p *Page) signEdits(ed *editors.Editor) {
 // the person may not comment.
 func (p *Page) StartComment() bool {
 	v := p.paneInFront()
-	if v == nil || p.role() < discussion.RoleComment || p.commentSrcs[v.Comments().ID()] == nil {
+	if v == nil || p.role() < discussion.RoleComment || p.commentSrcs[v.Comments().ID()] == nil || v.ShowsSource() {
 		return false
 	}
 	v.open = true

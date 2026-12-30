@@ -29,6 +29,14 @@ func (proseTabPane *ProseTabPane) Build() {
 	toolbar := editors.NewUnboundEditorToolbar(proseTabPane.ID() + "-toolbar")
 	toolbar.SetStretch(1, 0)
 	bar.AddChild(toolbar)
+	show_source := inputs.NewButton(proseTabPane.ID()+"-show-source", "")
+	catalog.ApplyVariant(show_source, "Button", "Icon")
+	show_source.SetVisible(false)
+	show_source.SetIconName("code")
+	show_source.SetSize(theme.ButtonSizeSmall)
+	show_source.SetTooltip("Markdown source")
+	show_source.SetFixedSize(theme.Active().Tokens.Space(7), theme.Active().Tokens.Space(7))
+	bar.AddChild(show_source)
 	show_comments := inputs.NewButton(proseTabPane.ID()+"-show-comments", "")
 	catalog.ApplyVariant(show_comments, "Button", "Icon")
 	show_comments.SetVisible(false)
@@ -82,6 +90,9 @@ func (proseTabPane *ProseTabPane) Build() {
 	suggest_note := inputs.NewNotice(proseTabPane.ID()+"-suggest-note", "Suggesting: changes to words and their formatting wait until somebody accepts them. Headings, lists, quotes, tables, code, images and line breaks cannot be suggested and change at once.")
 	suggest_note.SetVisible(false)
 	proseTabPane.AddChild(suggest_note)
+	source_note := inputs.NewNotice(proseTabPane.ID()+"-source-note", "")
+	source_note.SetVisible(false)
+	proseTabPane.AddChild(source_note)
 	row := core.NewBaseWidget(proseTabPane.ID() + "-row")
 	row.SetLayout(layout.NewHorizontalLayout(0))
 	row.SetStretch(1, 1)
@@ -100,6 +111,11 @@ func (proseTabPane *ProseTabPane) Build() {
 	doc.Fill = theme.ColorValue{Token: "Surface"}
 	doc.SetStretch(1, 1)
 	canvas.AddChild(doc)
+	source := editors.NewEditor(proseTabPane.ID()+"-source", nil)
+	source.SetVisible(false)
+	source.Fill = theme.ColorValue{Token: "Surface"}
+	source.SetStretch(1, 1)
+	canvas.AddChild(source)
 	row.AddChild(canvas)
 	comments := inputs.NewDiscussion(proseTabPane.ID() + "-comments")
 	comments.SetStretch(0, 1)
@@ -108,6 +124,7 @@ func (proseTabPane *ProseTabPane) Build() {
 	proseTabPane.AddChild(row)
 
 	// Wires
+	show_source.SubscribeClicked(func() { proseTabPane.toggleSource() })
 	show_comments.SubscribeClicked(func() { proseTabPane.toggleComments() })
 	suggest_previous.SubscribeClicked(func() { proseTabPane.previousSuggestion() })
 	suggest_next.SubscribeClicked(func() { proseTabPane.nextSuggestion() })
@@ -115,5 +132,7 @@ func (proseTabPane *ProseTabPane) Build() {
 	suggest_reject.SubscribeClicked(func() { proseTabPane.settleHere(false) })
 	suggest_accept_all.SubscribeClicked(func() { proseTabPane.settleAll(true) })
 	suggest_reject_all.SubscribeClicked(func() { proseTabPane.settleAll(false) })
+	doc.SubscribeChanged(func(_ string) { proseTabPane.documentChanged() })
 	doc.SubscribeLinkActivated(func(v core.LinkTarget) { proseTabPane.followLink(v) })
+	source.SubscribeChanged(func(_ string) { proseTabPane.sourceTyped() })
 }

@@ -570,6 +570,7 @@ func (p *Page) openEditorForPath(path, src string) (core.Widget, *editors.Editor
 		// table) rides above markdown tabs, same as the old standalone
 		// editor showed. The comment margin rides beside it.
 		p.Adopt(path, ed, pane.Toolbar())
+		pane.offerSource(true)
 		prefetch(ed, src)
 		p.bindComments(pane.Comments(), ed)
 		return pane, ed

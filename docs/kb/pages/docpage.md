@@ -131,6 +131,14 @@ it asks and publishes no more, and the document is edited as by one person. The 
 says once, as a passing message, that others' edits appear when they save. A dropped
 connection is not a refusal: it is made again, and edits made meanwhile go out then.
 
+### Markdown source
+
+The button **Markdown source** beside a markdown document's toolbar shows it as its text,
+to be changed there. The document stays what it was: open, shared with co-editors, and with
+its suggestions and comments. What is typed goes into it a moment after the last key, as a
+change to the text it had, so what others write meanwhile stays, and saving and undo are as
+ever. While the person is suggesting, the text can only be read.
+
 ### Comments and suggestions
 
 Suggestions are marks on the text, so co-editors see them as they are made.
