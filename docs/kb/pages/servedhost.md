@@ -21,7 +21,13 @@ screen := servedhost.New("stock", servedhost.Options{
 - **No page to show**: when the server is older, the plugin is not there, or the application
   cannot read the page, the screen says so with a button that asks again, and one that closes it
   where there is a command `close` ([servedpage](servedpage.md)). `Missing` tells the application.
-- **Commands** beside `copy` (`text`) and `message` are the application's.
+- **Commands** beside `copy` (`text`), `message` and `save` are the application's.
+- **Files**: a page can ask for a file and give one ([servedpage](servedpage.md)). The one asked
+  for may have 5 MB (`MaxFile`): omni gives a plugin requests of 8 MB at most, and the file is in
+  one in base64. A larger one is refused before anything is sent. The one given may have 16 MB
+  (`MaxSave`). In the browser it is a download; on the desktop the person chooses the folder, and
+  no file there is written over (`app/savefile`). An application that shows pages without this
+  screen has both with `PickFile` and `File`.
 - An answer that comes after the person signed out, or after the screen was closed, is dropped.
 - `Gaps` is for a test: what a page has that the application's vocabulary has not.
 - **Fit** has a page be as high as what is in it, for a part of a longer screen.

@@ -19,7 +19,7 @@
 //     again, a name without a dot is a command of the host, and one with a dot is a
 //     handler of the page's owner.
 //   - Arguments, for lists and wires: by name, from a constant, a widget, the clicked
-//     row or a parameter of the host (Arg).
+//     row or a parameter of the host (Arg). For a wire, also a file that the person chooses.
 //
 // What needs more than that is the handler's work: there are no expressions here.
 //
@@ -35,6 +35,8 @@
 // **invariant:** a page reaches the handlers of its owner and the commands the host
 // gave it, and nothing else. Whether the person may call a handler is the server's to
 // decide, on every call.
+// **invariant:** a page gets a file only from the person, who chooses it each time in the
+// host's dialog, and only for a handler of its owner.
 // **invariant:** no package of the designer is reached from here (garnish's
 // conformance test of lean packages).
 package servedpage

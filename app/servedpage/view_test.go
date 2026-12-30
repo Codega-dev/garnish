@@ -48,6 +48,11 @@ type rig struct {
 
 func open(t *testing.T, source string) *rig {
 	t.Helper()
+	return openWith(t, source, func(*Options) {})
+}
+
+func openWith(t *testing.T, source string, with func(*Options)) *rig {
+	t.Helper()
 	r := &rig{T: t}
 	host := func(name string) func(Args) {
 		return func(a Args) {
@@ -55,7 +60,7 @@ func open(t *testing.T, source string) *rig {
 			r.ran = append(r.ran, name+" "+string(raw))
 		}
 	}
-	v, err := New("tasks", source, Options{Owner: "tasks", Words: words,
+	o := Options{Owner: "tasks", Words: words,
 		Call: func(handler string, args map[string]any, done func(json.RawMessage, error)) {
 			r.calls = append(r.calls, call{handler, args, done})
 		},
@@ -69,7 +74,9 @@ func open(t *testing.T, source string) *rig {
 			}
 			return inputs.NewLabel("drawing", string(raw))
 		}},
-		Params: map[string]any{"project": "garden"}})
+		Params: map[string]any{"project": "garden"}}
+	with(&o)
+	v, err := New("tasks", source, o)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -38,6 +38,7 @@ func TestThePluginsPages(t *testing.T) {
 	for _, kind := range pluginPages {
 		v, err := servedpage.New(kind, pluginPage(t, kind), servedpage.Options{Owner: wikiPlugin, Words: words(), Commands: commands, Slots: r.p.servedSlots(),
 			Call:      func(string, map[string]any, func(json.RawMessage, error)) {},
+			PickFile:  func([]string, func(string, []byte, error)) {},
 			Confirm:   func(servedpage.Question, func()) {},
 			Subscribe: func(string, func()) func() { return func() {} }})
 		if err != nil {

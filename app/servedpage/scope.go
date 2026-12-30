@@ -166,6 +166,9 @@ func (s *scope) fill(l List) {
 	}
 	it.grows = l.First > 0
 	s.checkArgs(l.Args)
+	if hasFile(l.Args) {
+		s.gap(l.Target + ": a list asks for no file")
+	}
 	for _, channel := range l.On {
 		if s.o.Subscribe == nil {
 			s.gap(l.Target + ": this application does not hear " + channel)

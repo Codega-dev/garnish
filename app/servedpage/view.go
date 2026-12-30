@@ -32,6 +32,9 @@ func (a Args) Text(name string) string { return text(a[name]) }
 //	open     goes to "href", a page of the application or an address
 //	close    puts the page away
 //	message  shows "text"
+//	copy     puts "text" on the clipboard
+//	save     gives the person a file: its "name", and what is in it as "text", or as "data"
+//	         in base64
 //
 // The page has some of its own. Their arguments without a name are ids of widgets:
 // "refresh" asks these lists again, or without ids all. Its arguments with a name go to the
@@ -59,6 +62,10 @@ type Options struct {
 	// Subscribe has heard run after a message on a channel of the server, until stop. The
 	// host says which it hears, and brings many in a short time together.
 	Subscribe func(channel string, heard func()) (stop func())
+	// PickFile has the person choose a file, those with one of the endings first, and gives
+	// what is in it. done does not run when they choose none. Without it no command that wants
+	// a file runs.
+	PickFile func(endings []string, done func(name string, data []byte, err error))
 	// Confirm asks the person, and runs yes when they agree. Without it no command that
 	// wants a question runs.
 	Confirm func(q Question, yes func())
@@ -318,6 +325,14 @@ func (s *scope) checkCommand(w Wire) {
 		}
 		s.checkArgs(step.Args)
 	}
+	if _, why := s.file(w); why != "" {
+		s.gap(w.SenderID + ": " + why)
+	}
+	for _, step := range w.Then {
+		if hasFile(step.Args) {
+			s.gap(w.SenderID + ": a file is asked for before a command, and not after it")
+		}
+	}
 	if w.Confirm != nil && s.o.Confirm == nil {
 		s.gap(fmt.Sprintf("%s: this application cannot ask before %q", w.SenderID, w.Command))
 	}
@@ -348,11 +363,16 @@ func (s *scope) run(w Wire, row *inputs.RowActivated) {
 		return
 	}
 	c := command{s, w, s.args(w.Args, row), row}
-	if q := w.Confirm; q != nil {
+	s.withFile(w, c.args, func() { s.agreed(c) })
+}
+
+// agreed carries out c, once the person agreed where its wire asks.
+func (s *scope) agreed(c command) {
+	if q := c.wire.Confirm; q != nil {
 		if s.o.Confirm == nil {
 			return
 		}
-		body := s.args([]Arg{q.Body}, row)[cmp.Or(q.Body.Name, "0")]
+		body := s.args([]Arg{q.Body}, c.row)[cmp.Or(q.Body.Name, "0")]
 		s.o.Confirm(Question{q.Title, text(body), q.OK}, func() { s.inTurn(c) })
 		return
 	}
@@ -421,17 +441,17 @@ func (s *scope) expand(id string, row *inputs.RowActivated) {
 	}
 }
 
-// args are the values of a call's arguments now.
+// nameOf is what the argument at i is called.
+func nameOf(a Arg, i int) string { return cmp.Or(a.Name, strconv.Itoa(i)) }
+
+// args are the values of a call's arguments now, but for a file.
 func (s *scope) args(list []Arg, row *inputs.RowActivated) Args {
 	for at := s; row == nil && at != nil; at = at.outer {
 		row = at.row
 	}
 	out := Args{}
 	for i, a := range list {
-		name := a.Name
-		if name == "" {
-			name = strconv.Itoa(i)
-		}
+		name := nameOf(a, i)
 		switch {
 		case a.Param != "":
 			out[name] = s.o.Params[a.Param]

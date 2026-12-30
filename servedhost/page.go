@@ -29,7 +29,7 @@ type Options struct {
 	Post func(func())
 	// Notify shows a passing message.
 	Notify notify.Func
-	// Commands are the application's beside copy and message, such as open and close.
+	// Commands are the application's beside copy, message and save, such as open and close.
 	Commands servedpage.Commands
 	// Params and Slots are as in servedpage.Options. Lists that follow a parameter do so when
 	// it changes in the map.
@@ -85,7 +85,8 @@ func New(id string, o Options) *Page {
 // read asks the owner for the page.
 func (p *Page) read() {
 	servedpage.Open(p.o.Kind, servedpage.Options{Owner: p.o.Owner, Words: p.o.Words, Call: p.call,
-		Commands: p.commands(), Params: p.o.Params, Slots: p.o.Slots, Confirm: p.ask}, p.show)
+		Commands: p.commands(), Params: p.o.Params, Slots: p.o.Slots, Confirm: p.ask,
+		PickFile: PickFile(p, p.o.Post)}, p.show)
 }
 
 // View is the page once it is here, or what says that there is none, nil before.
@@ -147,6 +148,7 @@ func plain(err error) string {
 
 func (p *Page) commands() servedpage.Commands {
 	out := servedpage.Commands{
+		"save": p.save,
 		// copy puts "text" on the clipboard.
 		"copy": func(a servedpage.Args) {
 			if err := clipboard.SetClipboard(a.Text("text")); err != nil {

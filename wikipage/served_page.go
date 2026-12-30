@@ -11,6 +11,7 @@ import (
 
 	"example.com/garnish/app/servedpage"
 	"example.com/garnish/app/wikifs"
+	"example.com/garnish/servedhost"
 	"github.com/ricochet2200/glimmer/core"
 	_ "github.com/ricochet2200/glimmer/datetime" // the DateTimePicker of the plugin's pages
 	"github.com/ricochet2200/glimmer/dialogs"
@@ -54,6 +55,7 @@ func (p *Page) loadServed(kind string, o servedpage.Options, show func(*servedpa
 	w := p.wiki
 	own := o.Commands
 	o.Owner, o.Words, o.Commands, o.Confirm = wikiPlugin, words(), p.servedCommands(), p.servedQuestion
+	o.PickFile = servedhost.PickFile(p, p.post)
 	maps.Copy(o.Commands, own)
 	o.Call = func(handler string, args map[string]any, done func(json.RawMessage, error)) {
 		w.Ask(strings.TrimPrefix(handler, wikiPlugin+"."), args, func(raw json.RawMessage, err error) {
@@ -249,6 +251,14 @@ func (p *Page) servedCommands() servedpage.Commands {
 			}
 		},
 		"close": func(servedpage.Args) { p.closeServed() },
+		"save": func(a servedpage.Args) {
+			name, data, err := servedhost.File(a)
+			if err != nil {
+				p.opts.Notify.Error("wiki-served:", name+" was not saved: "+err.Error())
+				return
+			}
+			p.keepFile("wiki-served:", name, name, data)
+		},
 		"message": func(a servedpage.Args) {
 			if failed, _ := a["error"].(bool); failed {
 				p.opts.Notify.Error("wiki-served:", a.Text("text"))

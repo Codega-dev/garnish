@@ -136,6 +136,7 @@ type Arg struct {
 	Output  string // or a property, for a widget that declares no such output
 	List    string // the Column of a list's last answer, beside its rows
 	Answer  string // the column of the handler's answer, in the Args of a Then
+	File    string // the endings of a file that the person is asked for (file.go), such as ".csv .txt"
 	FromKey bool   // the row's key
 	Column  string // the row's column; with a Tree as Widget, of the row selected there
 }

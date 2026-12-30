@@ -103,6 +103,15 @@ goroutine of the user interface. The server decides whether the person may call 
   another row of it is selected, the field shows what it holds now; what was typed until then
   goes to the server first, and so it does when the page is closed.
 - **What a column sets** runs no wire: a signal is something that the person did.
+- **A file for a handler**: an argument with `File`, the endings it may have, asks the person for
+  a file, and the handler gets `{ name, data }`, `data` in base64. When they choose none, nothing
+  is run. A page has one file for one command, after a press, and only for a handler of its owner.
+  The person can choose a file with another ending, so the handler looks at what it gets.
+  `{"SenderID": "load", "Signal": "Clicked", "Command": "tasks.load", "Args": [{"Name": "file", "File": ".csv"}]}`
+- **An answer as a file**: the command `save` gives the person a file with a `name`, from `text`
+  or, for one that is no text, from `data` in base64. It follows a handler:
+  `"Command": "tasks.file", "Then": [{"Command": "save", "Args": [{"Name": "name", "Answer": "name"}, {"Name": "text", "Answer": "csv"}]}]`
+  The host makes the name one that every system can have, without folders.
 - **`Menu`** has the person choose
   what a wire does; an entry is there `When` its argument holds something, and one without a
   command is a line to read.

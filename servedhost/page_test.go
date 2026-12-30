@@ -33,6 +33,8 @@ func (stock *Stock) Build() {
 	stock.AddChild(stock_remove)
 	stock_count := inputs.NewTextInput("stock-count")
 	stock.AddChild(stock_count)
+	stock_list := inputs.NewButton("stock-list", "As a file")
+	stock.AddChild(stock_list)
 	stock_back := inputs.NewButton("stock-back", "Back")
 	stock.AddChild(stock_back)
 }
@@ -43,6 +45,7 @@ const StockBindings = ` + "`" + `{
   "Wires": [
     {"SenderID": "stock-remove", "Signal": "Clicked", "Command": "stock.remove", "Confirm": {"Title": "Remove it?", "Body": {"Value": "It is gone then."}, "OK": "Remove"}},
     {"SenderID": "stock-count", "Signal": "Changed", "Wait": 60000, "Command": "stock.count", "Args": [{"Name": "count", "Widget": "stock-count"}]},
+    {"SenderID": "stock-list", "Signal": "Clicked", "Command": "stock.file", "Then": [{"Command": "save", "Args": [{"Name": "name", "Answer": "file"}, {"Name": "text", "Answer": "csv"}, {"Name": "data", "Answer": "data"}]}]},
     {"SenderID": "stock-back", "Signal": "Clicked", "Command": "close"}
   ]
 }` + "`"
@@ -55,6 +58,7 @@ type shop struct {
 	without bool
 	refuse  bool
 	asked   []string
+	file    string
 }
 
 func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +73,8 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"views": []map[string]string{{"kind": "stock", "source": stock}}})
 	case name == "stock.list":
 		_, _ = w.Write([]byte(`{"rows":[],"total":0,"note":"Three left"}`))
+	case name == "stock.file":
+		_, _ = w.Write([]byte(s.file))
 	case name == "stock.remove" && s.refuse:
 		w.WriteHeader(http.StatusBadGateway)
 		_, _ = w.Write([]byte(`{"code":"kept","message":"It is reserved."}`))
