@@ -232,13 +232,13 @@ func (b *builder) call(call *ast.CallExpr) {
 	}
 	if tabs, ok := w.(*inputs.TabView); ok && name == "AddTab" && len(call.Args) == 2 {
 		label, _ := b.value(call.Args[0]).(string)
-		if child := b.widget(call.Args[1]); child != nil {
+		if child := b.widget(call.Args[1]); child != nil && b.fits(w, child) {
 			tabs.AddTab(label, child) // hand-compose: dynamic the page comes from the server 2026-12-29
 		}
 		return
 	}
 	if name == "AddChild" && len(call.Args) == 1 {
-		if child := b.widget(call.Args[0]); child != nil {
+		if child := b.widget(call.Args[0]); child != nil && b.fits(w, child) {
 			w.AddChild(child) // hand-compose: dynamic the page comes from the server 2026-12-29
 		}
 		return
@@ -258,6 +258,19 @@ func (b *builder) call(call *ast.CallExpr) {
 		return
 	}
 	b.gap("%s: %s", w.ID(), name)
+}
+
+// fits reports whether child can go into in, and notes it when not: a widget is in one place
+// only, and never in itself, which no layout would come to an end of.
+func (b *builder) fits(in, child core.Widget) bool {
+	ok := child.Parent() == nil && child.Base() != b.root
+	for at := in; ok && at != nil; at = at.Parent() {
+		ok = at.Base() != child.Base()
+	}
+	if !ok {
+		b.gap("%s: it is somewhere else already, and cannot be in %s", child.ID(), in.ID())
+	}
+	return ok
 }
 
 // arrange carries out a call about a widget's place, or whether its text can be selected,
@@ -396,8 +409,8 @@ func (b *builder) result(call *ast.CallExpr) any {
 	n := make([]int, len(call.Args))
 	for i, a := range call.Args {
 		v, ok := b.value(a).(int)
-		if !ok {
-			return nil
+		if !ok || v < 0 {
+			return nil // no layout has less than no room
 		}
 		n[i] = v
 	}

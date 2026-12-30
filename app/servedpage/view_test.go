@@ -245,6 +245,23 @@ func TestGaps(t *testing.T) {
 	}
 }
 
+// A widget is in one place, and in none that is in itself: the layout would never end.
+func TestAWidgetInItself(t *testing.T) {
+	for name, c := range map[string]struct{ body, gap string }{
+		"in each other": {"a.AddChild(b)\nb.AddChild(a)\npage.AddChild(a)", "a: it is somewhere else already, and cannot be in b"},
+		"in itself":     {"a.AddChild(a)\npage.AddChild(a)", "a: it is somewhere else already, and cannot be in a"},
+		"the page":      {"a.AddChild(page)\npage.AddChild(a)", "tasks-root: it is somewhere else already, and cannot be in a"},
+		"twice":         {"page.AddChild(a)\npage.AddChild(a)", "a: it is somewhere else already, and cannot be in tasks-root"},
+		"below nothing": {"page.AddChild(a)\na.SetLayout(layout.NewAutoGridLayout(-1, 1, 1))", "a: the value in SetLayout"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := open(t, "package views\nfunc (page *P) Build() {\na := inputs.NewContainer(\"a\")\nb := inputs.NewContainer(\"b\")\n"+c.body+"\n}\n")
+			r.want("gaps", r.Gaps(), []string{c.gap})
+			r.want("a is on the page", core.FindByID(r.View, "a") != nil, true)
+		})
+	}
+}
+
 func TestRefusedPages(t *testing.T) {
 	src := tasksSource(t)
 	for _, c := range []struct{ old, new, says string }{
