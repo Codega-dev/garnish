@@ -332,6 +332,20 @@ func TestTheCardThatIsTypedInGoes(t *testing.T) {
 	r.next("tasks.file")
 }
 
+// So they do when it was on its way already. What was pressed after it does not run then.
+func TestTheCardGoesWhileItIsSent(t *testing.T) {
+	r := openNotes(t)
+	r.notes("ab")
+	r.typeIn(0, "mine")
+	r.pass(time.Second)
+	c := r.next("tasks.note")
+	r.press("save")
+	r.notes("b")
+	c.done(nil, errors.New("This note is gone."))
+	r.want("said", r.ran, []string{`message {"error":true,"text":"This note is gone."}`})
+	r.want("the press", len(r.calls), 0)
+}
+
 const pickPage = `package views
 
 type Pick struct{}

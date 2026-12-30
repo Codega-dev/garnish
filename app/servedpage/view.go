@@ -425,6 +425,9 @@ func (s *scope) do(c command) {
 			defer s.goOn()
 			c.ended(err)
 			if s.over() {
+				if err != nil && !s.View.over { // a card that is gone: the person is still there
+					s.tell(nil, err)
+				}
 				return
 			}
 			s.tell(raw, err)
