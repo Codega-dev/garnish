@@ -1029,14 +1029,19 @@ func (s *story) signsOutAndIn() {
 
 func (s *story) speaks() {
 	for file, text := range map[string]string{
-		"en/_index.md": doc("Crew", "See the [ropes](/ropes/)."), "de/_index.md": doc("Mannschaft", "Siehe [Taue](/ropes/) und [Farbe](/paint/)."),
-		"en/ropes.md": doc("Ropes", "Coil them."), "de/ropes-de.md": doc("Taue", "Aufrollen."),
+		"de/_index.md": doc("Mannschaft", "Siehe [Taue](/ropes/) und [Farbe](/paint/)."),
+		"en/ropes.md":  doc("Ropes", "Coil them."), "de/ropes-de.md": doc("Taue", "Aufrollen."),
 		"en/paint.md": doc("Paint", "Blue."),
 		"en/book.md":  doc("Crew book", "For all."), "de/book.md": doc("Handbuch", "Für alle."),
 		"books/book.manifest": "# On board\n/ropes.md\n## Colours\npaint.md\n",
 	} {
 		s.srv.Push(file, text)
 	}
+	s.srv.Push("en/_index.md", doc("Crew", "See the [ropes](/ropes/)."))
+	s.emma.until("the wiki to have what was pushed", func() bool {
+		code, _ := s.srv.Call("rita", "page", map[string]any{"path": "en/_index.md"}, nil)
+		return code == http.StatusOK
+	})
 	s.srv.Speak("en,de")
 	browser.SetHistory(&fakeHistory{url: "#/", fn: func(string) {}})
 	r := s.enter("rita", solo())
