@@ -324,6 +324,9 @@ func (p *Page) apply(c *change, first []files.BatchOp) {
 			done = "Deleted "
 		}
 		p.opts.Notify.Success(moveTopic, done+c.what)
+		if _, gone := c.pages[front]; gone && c.verb == "delete" {
+			p.sayDeleted(front)
+		}
 	})
 }
 

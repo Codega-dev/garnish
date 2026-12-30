@@ -816,6 +816,69 @@ func (p *Page) showMissing(pagePath string) {
 	}
 	p.missing = n
 	p.sync()
+	p.sayDeleted(pagePath)
+}
+
+// sayDeleted says, in the place of what the page says now, that the draft shown deletes
+// the published page at pagePath, and offers it back; or, for a page that only moved, leads
+// to it. It does nothing for another path, and when the person went elsewhere before the
+// answer.
+func (p *Page) sayDeleted(pagePath string) {
+	ref, view, active, said := p.ref, p.view, p.active, p.missing
+	if !p.canEdit() {
+		return
+	}
+	here := func() bool { return p.view == view && p.active == active && p.missing == said }
+	p.wiki.LoadPages("", func(pages []wikifs.Page, err error) {
+		at := slices.IndexFunc(pages, func(pg wikifs.Page) bool { return pg.Path == pagePath })
+		if err != nil || at < 0 || !here() {
+			return
+		}
+		p.wiki.DraftDetail(ref, func(d wikifs.DraftDetail, err error) {
+			i := slices.IndexFunc(d.Changes, func(c wikifs.DraftChange) bool {
+				return c.Status == "D" && strings.TrimPrefix(c.Path, "/") == strings.TrimPrefix(pagePath, "/")
+			})
+			if err != nil || i < 0 || !here() {
+				return
+			}
+			name := "“" + pages[at].Title + "”"
+			p.missing = &notice{severity: inputs.NoticeInfo}
+			if to := slices.IndexFunc(d.Changes, func(c wikifs.DraftChange) bool {
+				return c.Status == "A" && c.Version != "" && c.Version == d.Changes[i].OldVersion
+			}); to >= 0 { // the same text at another path
+				p.missing.text = name + " has moved in this draft. Readers have it here until the draft is published."
+				p.missing.actions = []noticeAction{{"Open it", func() { p.openPath(d.Changes[to].Path, "") }}}
+			} else {
+				p.missing.text = name + " is deleted in this draft. Readers have it until the draft is published."
+				p.missing.actions = []noticeAction{{"Restore", p.restoreDeleted(ref, d.Changes[i], name)}}
+			}
+			if p.active == "" {
+				p.missing.actions = append(p.missing.actions, noticeAction{"Open the front page", p.OpenHome})
+			}
+			p.sync()
+		})
+	})
+}
+
+// restoreDeleted brings the page called name back, which the draft deletes, and opens it. One that
+// somebody else brought back meanwhile is only opened.
+func (p *Page) restoreDeleted(ref files.Ref, deleted wikifs.DraftChange, name string) func() {
+	busy := false
+	return func() {
+		show := func() { p.openPath(deleted.Path, "") }
+		switch {
+		case busy:
+		case slices.ContainsFunc(p.pages(), func(pg wikifs.Page) bool { return pg.Path == deleted.Path }):
+			show()
+		default:
+			busy = true
+			p.sendRevert(ref, deleted, name+" is back", func(back bool) {
+				if busy = false; back && p.ref == ref {
+					show()
+				}
+			})
+		}
+	}
 }
 
 func isFolderPage(pagePath string) bool {

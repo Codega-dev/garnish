@@ -89,7 +89,7 @@ func (p *Page) openDraftChanges(ref files.Ref) {
 // something. The file is called name.
 func (p *Page) undoChange(ref files.Ref, file wikifs.DraftChange, name string) {
 	if file.Status == "D" {
-		p.sendRevert(ref, file, name+" is back")
+		p.sendRevert(ref, file, name+" is back", nil)
 		return
 	}
 	body := "It will be as it is published. What this draft changed in it is lost."
@@ -100,11 +100,13 @@ func (p *Page) undoChange(ref files.Ref, file wikifs.DraftChange, name string) {
 		body += " So is its text that is not saved."
 	}
 	p.askFirst(question{title: "Undo the change to " + name + "?", body: body, ok: "Undo the change", onOK: func() {
-		p.leave(func() { p.sendRevert(ref, file, "The change to "+name+" is undone") }, nil)
+		p.leave(func() { p.sendRevert(ref, file, "The change to "+name+" is undone", nil) }, nil)
 	}})
 }
 
-func (p *Page) sendRevert(ref files.Ref, file wikifs.DraftChange, said string) {
+// sendRevert takes the change back and says so, or why not. then, unless it is nil, hears
+// after that which it was.
+func (p *Page) sendRevert(ref files.Ref, file wikifs.DraftChange, said string, then func(done bool)) {
 	w := p.wiki
 	topic := draftTopic + string(ref)
 	w.RevertFiles(ref, []string{file.Path}, func(err error) {
@@ -113,6 +115,9 @@ func (p *Page) sendRevert(ref files.Ref, file wikifs.DraftChange, said string) {
 		}
 		if err != nil {
 			p.opts.Notify.Error(topic, "The change was not undone: "+plain(err))
+			if then != nil {
+				then(false)
+			}
 			return
 		}
 		p.opts.Notify.Success(topic, said)
@@ -123,6 +128,9 @@ func (p *Page) sendRevert(ref files.Ref, file wikifs.DraftChange, said string) {
 			if front && file.Status != "A" {
 				p.openPath(file.Path, "")
 			}
+		}
+		if then != nil {
+			then(true)
 		}
 	})
 }

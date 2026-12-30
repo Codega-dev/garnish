@@ -353,6 +353,69 @@ func TestDeleteTakesTheLinksOut(t *testing.T) {
 	}
 }
 
+// The place of a page that was open when it was deleted has it back, and so does its
+// address later on. One that was never published is just gone.
+func TestADeletedPageCanBeRestored(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.page("/about.md")
+	text, _ := r.srv.Page("", "about.md") // as it is published
+	_ = r.p.deleteEntries([]files.FileEntry{entry("/about.md", "About us", false)})
+	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
+	r.press("wiki-ask-ok")
+	deleted := func() bool {
+		return strings.HasSuffix(r.notice(), " is deleted in this draft. Readers have it until the draft is published.")
+	}
+	r.until("the offer where the page was", deleted)
+	r.page("/guides/tools.md")
+	r.p.OpenHref("/about/")
+	r.until("the offer at its address", deleted)
+	r.action("Restore")
+	r.until("the page", func() bool { return r.p.active == "/about.md" && r.ed() != nil && r.notice() == "" })
+	if got, _ := r.srv.Page("d1", "about.md"); got != text || r.ed().Source() != strings.TrimSuffix(text, "\n") {
+		t.Errorf("came back as %q", got)
+	}
+
+	// Somebody else can be faster.
+	_ = r.p.deleteEntries([]files.FileEntry{entry("/about.md", "About us", false)})
+	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") || deleted() })
+	if r.isOpen("wiki-ask-dialog") {
+		r.press("wiki-ask-ok")
+	}
+	r.until("the offer again", deleted)
+	n := len(r.srv.Requests("draft.revert"))
+	r.srv.Put("d1", "about.md", text)
+	r.until("it in the list", func() bool {
+		return slices.ContainsFunc(r.p.pages(), func(pg wikifs.Page) bool { return pg.Path == "/about.md" })
+	})
+	r.action("Restore")
+	r.showing("/about.md")
+	if got := len(r.srv.Requests("draft.revert")); got != n {
+		t.Error("it was restored twice")
+	}
+
+	_ = r.p.renameEntry(entry("/about.md", "About us", false), "us")
+	r.until("the new name or a question", func() bool { return r.isOpen("wiki-ask-dialog") || r.has("d1", "us.md") })
+	if r.isOpen("wiki-ask-dialog") {
+		r.press("wiki-ask-ok")
+	}
+	r.showing("/us.md")
+	r.page("/guides/tools.md")
+	r.p.OpenHref("/about/")
+	r.until("where it moved", func() bool { return strings.HasPrefix(r.notice(), "“About us” has moved in this draft.") })
+	r.action("Open it")
+	r.showing("/us.md")
+
+	r.srv.Put("d1", "new.md", doc("New", "x"))
+	r.page("/new.md")
+	_ = r.p.deleteEntries([]files.FileEntry{entry("/new.md", "New", false)})
+	r.until("it to go", func() bool { return !r.has("d1", "new.md") && r.p.active != "/new.md" })
+	r.quiet(100 * time.Millisecond)
+	if r.notice() != "" {
+		t.Errorf("says %q", r.notice())
+	}
+}
+
 func TestMovesThatCannotBe(t *testing.T) {
 	r := open(t, setup{srv: func(s *wikifake.Server) {
 		s.Pages["d1"]["signed.md"] = "---\ntitle: Signed\nsigned:\n  - email: a@b\n---\n\nx\n"
