@@ -10,8 +10,8 @@ import (
 // optional.
 //
 // **invariant:** the zero value adds nothing: one explorer root, only the file
-// types docpage opens itself (.md, .docx, .rtxt, everything else as plain
-// text), channels named by path, and comments that live as long as their tab.
+// types docpage opens itself (.md, .docx, .rtxt, .ss, everything else as
+// plain text), channels named by path, and comments that live as long as their tab.
 type Options struct {
 	// ExtraRoots returns explorer roots to list after the backend's own root.
 	// It runs again on Rebind, with the new root.
@@ -33,8 +33,14 @@ type Options struct {
 	// text is parsed.
 	ConfigureMarkdown func(MarkdownSetup)
 	// OnLink opens a link that is clicked in the text of the markdown file at path. Nil
-	// leaves links alone.
+	// leaves links alone. A deck has a hook of its own (DeckSetup.OnLink).
 	OnLink func(path string, t core.LinkTarget)
+	// ConfigureDeck runs for each deck of slides (.ss) as it opens, before its text is
+	// read.
+	ConfigureDeck func(*DeckSetup)
+	// OnNewSlides starts a new deck of slides. With it the explorer has a button for that
+	// while the page may be edited; without it there is none.
+	OnNewSlides func()
 	// OnActivePath runs when another tab comes to the front, with its path; ""
 	// means no tab is open.
 	OnActivePath func(path string)

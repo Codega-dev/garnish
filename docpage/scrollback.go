@@ -10,7 +10,7 @@ type comeback struct {
 // ScrollBack has the document open on path show again from y, the ScrollOffset it was
 // left at, once it is laid out. Scrolling it by hand ends that.
 func (p *Page) ScrollBack(path string, y int) {
-	ed := p.editorByPath[path]
+	ed := p.scrollerAt(path)
 	if ed == nil {
 		return
 	}
@@ -23,7 +23,7 @@ func (p *Page) ScrollBack(path string, y int) {
 // comeBack scrolls what ScrollBack asked for, each frame until it holds.
 func (p *Page) comeBack() {
 	for path, c := range p.comebacks {
-		ed := p.editorByPath[path]
+		ed := p.scrollerAt(path)
 		if ed == nil {
 			delete(p.comebacks, path)
 			continue
@@ -46,13 +46,4 @@ func (p *Page) comeBack() {
 			}
 		}
 	}
-}
-
-// ScrollOffset is how far the document open at file is scrolled, for ScrollBack; 0
-// when none is open there.
-func (p *Page) ScrollOffset(file string) int {
-	if ed := p.editorByPath[file]; ed != nil {
-		return ed.ScrollOffset()
-	}
-	return 0
 }

@@ -94,6 +94,9 @@ func (p *Page) arrange(narrow bool) {
 		if pane, ok := p.editorsTabs.Stack().PageAt(i).(*ProseTabPane); ok {
 			pane.arrange(narrow, narrow && n.part == PartComments && n.comments)
 		}
+		if pane, ok := p.editorsTabs.Stack().PageAt(i).(*SlidesTabPane); ok {
+			pane.arrange(narrow)
+		}
 	}
 }
 

@@ -17,8 +17,8 @@ p.UseCollab(relay, exec)  // optional: live co-editing
 p.Wire(notifyFn)
 ```
 
-The page opens `.md`, `.docx` and `.rtxt` files in their own editors and every
-other text file as plain text. It hides binary files. `Rebind` points a wired
+The page opens `.md`, `.docx` and `.rtxt` files in their own editors, `.ss` files as
+[slides](#slides), and every other text file as plain text. It hides binary files. `Rebind` points a wired
 page at another backend; close the tabs first (`CloseAllEditors`), because an
 open tab saves through whatever backend the page has when it saves.
 
@@ -33,7 +33,9 @@ Set `Page.Options` before `Wire`. Every field is optional.
 | `CollabChannel` | names the relay channel for a path; the version of the edits and messages goes behind it (`collab.ChannelName`) | `doc.` and the path |
 | `OnReviewStatus` | hears that comments or suggestions wait, are stored, or could not be | nothing |
 | `ConfigureMarkdown` | changes each markdown editor before its text is parsed: flavor, validators, image store, front-matter panel, and the editor's look; with the `EditorPage` variant the document fills its pane, without mat and frame, and the front matter is a flat strip across it | the page's settings, panel hidden |
-| `OnLink` | opens a link clicked in the text of a markdown document | links do nothing |
+| `OnLink` | opens a link clicked in the text of a markdown document; a deck has its own, in `ConfigureDeck` | links do nothing |
+| `ConfigureDeck` | sets up each deck of slides before its text is read: links, the voice that reads it, the editor of the text (validators), and the stage (settings of the host's, choosing pictures) | the page's settings |
+| `OnNewSlides` | starts a new deck; the explorer then has a button for it while the page may be edited | no button |
 | `OnActivePath` | hears which path is in front, `""` for none | nothing |
 | `BeforeSave` | may change the text of a document just before it is saved | nothing |
 | `OnDirty` | hears that a document's text starts or stops differing from what is saved | nothing |
@@ -138,6 +140,25 @@ to be changed there. The document stays what it was: open, shared with co-editor
 its suggestions and comments. What is typed goes into it a moment after the last key, as a
 change to the text it had, so what others write meanwhile stays, and saving and undo are as
 ever. While the person is suggesting, the text can only be read.
+
+### Slides
+
+A `.ss` file is a deck of slides in the SlideScript format (glimmer's `slidescript` and
+`slides`). Its tab shows the slides one under the other, and **Present** shows them full
+screen, from the slide the reader is at. In a browser that can speak, a presentation can
+be read aloud.
+
+- While the page may be edited there is a stage instead: slides are added, moved and
+  deleted, callouts, zoom regions and spotlights dragged, and the words of a slide typed
+  under it (glimmer's `slides/slideedit`).
+- The document is the deck's text all the same. **Source** shows it beside the stage in an
+  ordinary editor (`editors/slidetext`). What is done on the stage changes its own part of
+  the text, as one step to undo; saving, undo, find and co-editing work as in any document.
+  The stage follows a moment after the last key, and shows the slide the caret is in.
+- On a narrow page Source shows the text in the place of the stage.
+- Pictures are loaded relative to the deck's file, as a markdown page's are. A link on a
+  slide goes where a page's goes; `#slide-2` is the second slide, there and in `ScrollTo`.
+- What is wrong with the deck is marked in its text.
 
 ### Comments and suggestions
 

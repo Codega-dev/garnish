@@ -84,6 +84,9 @@ func (p *Page) applyEditable(path string) {
 	}); ok {
 		v.Toolbar().SetVisible(on)
 	}
+	if v, ok := view.(*SlidesTabPane); ok {
+		v.setEditing(on)
+	}
 	if v, ok := view.(*ProseTabPane); ok {
 		for _, part := range []string{"-bar", "-bar-rule"} {
 			core.FindByID(v, v.ID()+part).Base().SetVisible(on)
@@ -328,6 +331,9 @@ func (p *Page) applyExplorerEditable() {
 		if b := core.FindByID(p, id); b != nil {
 			b.Base().SetVisible(hook != nil)
 		}
+	}
+	if b := core.FindByID(p, "files-explorer-new-slides"); b != nil {
+		b.Base().SetVisible(p.Options.OnNewSlides != nil && !p.readOnly)
 	}
 	fe.Repaint()
 }

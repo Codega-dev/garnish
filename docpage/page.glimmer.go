@@ -42,6 +42,14 @@ func (page *Page) Build() {
 	files_explorer_new_file.SetTooltip("New file")
 	files_explorer_new_file.SetFixedSize(theme.Active().Tokens.Space(6), theme.Active().Tokens.Space(6))
 	files_explorer_bar.AddChild(files_explorer_new_file)
+	files_explorer_new_slides := inputs.NewButton("files-explorer-new-slides", "")
+	catalog.ApplyVariant(files_explorer_new_slides, "Button", "Icon")
+	files_explorer_new_slides.SetVisible(false)
+	files_explorer_new_slides.SetIconName("slideshow")
+	files_explorer_new_slides.SetSize(theme.ButtonSizeSmall)
+	files_explorer_new_slides.SetTooltip("New presentation")
+	files_explorer_new_slides.SetFixedSize(theme.Active().Tokens.Space(6), theme.Active().Tokens.Space(6))
+	files_explorer_bar.AddChild(files_explorer_new_slides)
 	files_explorer_new_folder := inputs.NewButton("files-explorer-new-folder", "")
 	catalog.ApplyVariant(files_explorer_new_folder, "Button", "Icon")
 	files_explorer_new_folder.SetVisible(false)
@@ -114,6 +122,7 @@ func (page *Page) Build() {
 
 	// Wires
 	files_explorer_new_file.SubscribeClicked(func() { page.promptNewFile() })
+	files_explorer_new_slides.SubscribeClicked(func() { page.newSlides() })
 	files_explorer_new_folder.SubscribeClicked(func() { page.promptNewFolder() })
 	files_explorer_close.SubscribeClicked(func() { page.showDocument() })
 	files_editors_tabs.SubscribeTabChanged(func(_ int) { page.tabChanged() })

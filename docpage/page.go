@@ -31,6 +31,7 @@ import (
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/slidescript"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -510,6 +511,8 @@ func (p *Page) ExplorerHeader() *inputs.Container {
 	return c
 }
 
+func (p *Page) newSlides() { p.Options.OnNewSlides() }
+
 // explorerRoots returns the page's top-level folders: the storage root, plus
 // whatever Options.ExtraRoots adds. It uses the FileExplorer's multi-root
 // support rather than a per-explorer overlay, so there is one file-explorer
@@ -574,6 +577,8 @@ func (p *Page) openEditorForPath(path, src string) (core.Widget, *editors.Editor
 		prefetch(ed, src)
 		p.bindComments(pane.Comments(), ed)
 		return pane, ed
+	case slidescript.Extension:
+		return p.openSlides(id, path, src)
 	case ".rtxt":
 		pane := NewEditorTabPane(id)
 		ed := pane.Editor()
@@ -1081,12 +1086,16 @@ func (p *Page) removeEditorTabByPath(path string) {
 	p.removeEditorTab(idx)
 }
 
-// ScrollTo brings the heading that fragment names to the top of the document
-// open on path. Asked for as a document opens, it holds until the document's
-// images are in, which move the text.
+// ScrollTo brings the heading that fragment names, or the slide of a deck
+// ("slide-2"), to the top of the document open on path. Asked for as a document
+// opens, it holds until the document's images are in, which move the text.
 func (p *Page) ScrollTo(path, fragment string) {
 	ed := p.editorByPath[path]
 	if ed == nil || fragment == "" {
+		return
+	}
+	if v := p.slidesPane(path); v != nil {
+		v.scrollTo(fragment)
 		return
 	}
 	if p.images[path] != nil && p.images[path].waiting {
