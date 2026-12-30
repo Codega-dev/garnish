@@ -226,3 +226,16 @@ func TestSourceView_WhatIsTypedIsUnsaved(t *testing.T) {
 		}
 	})
 }
+
+func TestSourceView_FileReadAgain(t *testing.T) {
+	p, mem, _ := memPage(t, map[string]string{"/a.md": sourceDoc}, Options{})
+	p.OpenPath("/a.md")
+	v := p.paneOf("/a.md")
+	v.ShowSource(true)
+	mem.WriteFile("/a.md", []byte("Another text.\n"), func(error) {})
+	p.Reload("/a.md")
+	v.syncSource()
+	if got := v.SourceEditor().Source(); !strings.Contains(got, "Another text.") {
+		t.Errorf("the source shows %q", got)
+	}
+}

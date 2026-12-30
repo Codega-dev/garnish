@@ -605,6 +605,9 @@ func (p *Page) readBoth(file string, done func(data []byte, err error, store Rev
 // reloadWith puts text in ed, and beside it st, the review that belongs to it,
 // with what was done here and is not stored yet.
 func (p *Page) reloadWith(path string, ed *editors.Editor, text string, st *ReviewState) {
+	if v := p.paneOf(path); v != nil {
+		v.documentChanged() // Editor.Reload tells nobody
+	}
 	r := p.reviews[path]
 	if r == nil || r.ed != ed {
 		ed.Reload(text)
