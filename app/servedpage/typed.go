@@ -2,6 +2,8 @@ package servedpage
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -16,6 +18,11 @@ import (
 // A list that says the same of a text field as the last time does not set it either, nor does
 // one that could not be asked. So what is typed in a field without such a wire stays, too.
 //
+// The server gets the changes of one field one after another, so that what it has in the end is
+// what the person left there: while one is on its way, the next waits for its answer. That goes
+// for every field whose change a handler gets, such as a box that is ticked and unticked at
+// once. What is pressed next goes after those that wait.
+//
 // All that is so for as long as the list is about the same: its arguments, or the row that is
 // selected in it. When it is not, the field shows what it holds now, and what was typed goes
 // to the server for what it was typed for. So it does when the page or the card is closed.
@@ -26,10 +33,13 @@ type field struct {
 	id string
 }
 
+// typed is what the server does not have yet of the changes of a field.
 type typed struct {
-	turn   int  // counts the changes
-	failed bool // the server did not take it
-	past   bool // the field is about something else by now
+	text   bool      // of a wire that waits
+	failed bool      // the server did not take it
+	past   bool      // the field is about something else by now
+	out    bool      // one is on its way to a handler
+	next   []command // these go after it
 }
 
 // told is what says the text of a field: a list, or the row selected in it.
@@ -48,19 +58,30 @@ type command struct {
 	wire Wire
 	args Args
 	row  *inputs.RowActivated
+	of   *typed // the changes of the field that it is one of, nil for what is no change
 }
 
-// run carries out the command, where its page or card is not closed.
-func (c command) run() { c.in.do(c.wire, c.args, c.row) }
+// run carries out the command, also where its page or card is closed.
+func (c command) run() {
+	if c.in.over() {
+		c.late()
+		return
+	}
+	c.in.do(c)
+}
 
 // late carries out what the person did before the page or the card was closed: a handler gets
 // it still.
 func (c command) late() {
 	v := c.in.View
 	if !ownedBy(c.wire.Command, v.o.Owner) {
+		c.ended(nil)
+		v.goOn()
 		return
 	}
 	v.o.Call(c.wire.Command, c.args, func(raw json.RawMessage, err error) {
+		defer v.goOn()
+		c.ended(err)
 		if v.over {
 			return
 		}
@@ -69,8 +90,8 @@ func (c command) late() {
 	})
 }
 
-// typed notes that w's sender is typed in.
-func (s *scope) typed(w Wire) {
+// typed is what is under way of the field that sends w.
+func (s *scope) typed(w Wire) *typed {
 	if s.typing == nil {
 		s.typing = map[field]*typed{}
 	}
@@ -80,28 +101,75 @@ func (s *scope) typed(w Wire) {
 		t = &typed{}
 		s.typing[at] = t
 	}
-	t.turn, t.failed, t.past = t.turn+1, false, false
+	t.text = t.text || w.Wait > 0
+	return t
 }
 
-// sending is run when w's command goes out, and what it answers once that has ended.
-func (s *scope) sending(w Wire) func(error) {
-	at := field{s, w.SenderID}
-	t := s.typing[at]
-	if w.Wait <= 0 || t == nil {
-		return func(error) {}
+// change sends c, a change of a field for a handler, or keeps it until the one before it is
+// answered.
+func (s *scope) change(c command) {
+	if c.of == nil {
+		c.of = s.typed(c.wire)
 	}
-	turn := t.turn
-	return func(err error) {
-		switch {
-		case s.typing[at] != t || t.turn != turn:
-			// more was typed meanwhile
-		case err != nil:
-			t.failed = true
-			s.turn = nil // what came after rests on what was typed
-		default:
-			delete(s.typing, at)
+	if t := c.of; t.out || len(t.next) > 0 {
+		t.next = append(slices.DeleteFunc(t.next, c.replaces), c)
+		return
+	}
+	c.of.out = true
+	c.run()
+}
+
+// replaces reports whether nobody needs the older o once there is c: they are of one wire, and
+// only what the field itself holds is another. One about another row is needed.
+func (c command) replaces(o command) bool {
+	w := c.wire
+	if o.wire.Signal != w.Signal || o.wire.Command != w.Command || o.wire.Wait != w.Wait {
+		return false
+	}
+	now, was := maps.Clone(c.args), maps.Clone(o.args)
+	for i, a := range w.Args {
+		if a.Widget == w.SenderID && a.Column == "" {
+			delete(now, nameOf(a, i))
+			delete(was, nameOf(a, i))
 		}
 	}
+	return same(now, was)
+}
+
+// ended notes that c has been carried out, or that its handler has answered. goOn follows, once
+// that has been shown.
+func (c command) ended(err error) {
+	s, t := c.in, c.of
+	if t == nil {
+		return
+	}
+	if ownedBy(c.wire.Command, s.o.Owner) {
+		t.out = false
+	}
+	switch {
+	case t.out:
+		// this was a command of the page beside it
+	case len(t.next) > 0 || s.waitsFor(c.wire.SenderID):
+		// more was typed meanwhile
+	case err != nil && t.text:
+		t.failed = true
+		s.turn = nil // what came after rests on what was typed
+		if s.over() {
+			delete(s.typing, field{s, c.wire.SenderID})
+		}
+	default:
+		delete(s.typing, field{s, c.wire.SenderID})
+	}
+}
+
+// waitsFor reports whether somebody types in the field id, and may go on.
+func (s *scope) waitsFor(id string) bool {
+	for _, w := range s.waits {
+		if w.typed != nil && w.typed.wire.SenderID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // typedIn reports whether the field f keeps what is in it when the list id, or the row
@@ -180,38 +248,50 @@ func (s *scope) holdsTyped() bool {
 	return false
 }
 
-// inTurn runs c, once the server has what was typed when it is for a handler.
+// inTurn runs c, for a handler once the server has what was typed before.
 func (s *scope) inTurn(c command) {
-	if c.wire.Wait > 0 || !ownedBy(c.wire.Command, s.o.Owner) || !s.isTyped() {
+	w := c.wire
+	switch {
+	case !ownedBy(w.Command, s.o.Owner):
 		c.run()
-		return
+	case w.Wait <= 0 && s.isTyped():
+		s.turn = append(s.turn, c)
+		s.all.sendAll()
+	case w.Wait > 0 || w.Signal == "Changed":
+		s.change(c)
+	default:
+		c.run()
 	}
-	s.turn = append(s.turn, c)
-	s.all.sendAll()
 }
 
+// isTyped reports whether something is typed that the server does not have, or a change waits
+// for the one before it.
 func (v *View) isTyped() bool {
 	for _, t := range v.typing {
-		if !t.failed {
+		if !t.failed && (t.text || len(t.next) > 0) {
 			return true
 		}
 	}
 	return false
 }
 
-// goOn runs what waited for the last thing typed.
+// goOn sends the changes whose turn it is, and runs what waited for the last thing typed, in
+// the order in which it was asked for.
 func (v *View) goOn() {
+	for _, t := range v.typing {
+		if !t.out && len(t.next) > 0 {
+			next := t.next[0]
+			t.next, t.out = t.next[1:], true
+			next.run()
+		}
+	}
 	if len(v.turn) == 0 || v.isTyped() {
 		return
 	}
 	next := v.turn
 	v.turn = nil
 	for _, c := range next {
-		if c.in.over() {
-			c.late()
-		} else {
-			c.run()
-		}
+		c.in.inTurn(c)
 	}
 }
 
@@ -222,20 +302,15 @@ func (s *scope) sendAll() {
 	}
 }
 
-// forgetTyped sends what is typed in a scope that is closed, and lets go of its fields.
+// forgetTyped sends what is typed in a scope that is closed, and lets go of what the server
+// refused.
 func (s *scope) forgetTyped() {
-	for name, w := range s.waits {
-		if w.typed != nil {
-			delete(s.waits, name)
-			w.typed.late()
-		}
-	}
-	for at := range s.typing {
-		if at.in == s {
+	s.send("")
+	for at, t := range s.typing {
+		if at.in == s && t.failed {
 			delete(s.typing, at)
 		}
 	}
-	s.goOn()
 }
 
 // tell shows the message of a handler's answer, or its error.

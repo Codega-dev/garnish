@@ -97,11 +97,17 @@ goroutine of the user interface. The server decides whether the person may call 
   that is typed in. Until the server has what was typed, and longer when it refuses it, no list
   writes over the field, and what the person presses next waits for it. So a page may keep what
   is typed on the server and ask its lists again meanwhile.
+- **Two changes of one field** reach its handlers one after another, with `Wait` or without: the
+  second is sent once the first is answered, so a slow answer never leaves the older one on the
+  server. Of those that wait only the last is sent, unless they are about different rows. What the
+  person presses goes after them.
 - **What is typed stays** also in a text field without such a wire, for as long as the list says
   the same of it as before, or cannot be asked. A card that somebody types in is not made again
   when its row moves among others that can move instead. When a list has other arguments, or
   another row of it is selected, the field shows what it holds now; what was typed until then
-  goes to the server first, and so it does when the page is closed.
+  goes to the server first, and so it does when the page is closed. What was pressed before that
+  goes after it, and not at all when the server refuses what was typed. So a host runs the answer
+  of a call also after `Close`; it changes nothing on the screen any more.
 - **What a column sets** runs no wire: a signal is something that the person did.
 - **A file for a handler**: an argument with `File`, the endings it may have, asks the person for
   a file, and the handler gets `{ name, data }`, `data` in base64. When they choose none, nothing

@@ -53,7 +53,8 @@ func (s *scope) settle(c command) {
 		s.inTurn(c)
 		return
 	}
-	s.typed(w)
+	c.of = s.typed(w)
+	c.of.failed, c.of.past = false, false
 	name := "wire " + w.SenderID + " " + w.Signal + " " + w.Command + strconv.Itoa(w.Wait)
 	s.later(name, time.Duration(w.Wait)*time.Millisecond, func() { s.inTurn(c) })
 	at := s.waits[name]

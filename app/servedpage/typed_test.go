@@ -3,6 +3,7 @@ package servedpage
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -199,10 +200,76 @@ func TestWhatIsTypedWhenThePageCloses(t *testing.T) {
 	r = openNotes(t)
 	r.field("note").SetText("Fill the oil")
 	r.press("save")
-	r.next("tasks.note")
+	c = r.next("tasks.note")
+	r.field("note").SetText("Fill the oil at dusk")
 	r.Close()
+	r.want("one after another", len(r.calls), 0)
+	c.done(json.RawMessage(`{}`), nil)
+	c = r.next("tasks.note")
+	r.want("the last", c.args["note"], "Fill the oil at dusk")
+	r.want("the press after it", len(r.calls), 0)
+	c.done(json.RawMessage(`{}`), nil)
 	r.next("tasks.file").done(json.RawMessage(`{"text":"Kept."}`), nil)
-	r.want("nothing is shown", len(r.ran), 0)
+	r.want("nothing is shown", []int{len(r.calls), len(r.ran)}, []int{0, 0})
+
+	r = openNotes(t)
+	r.field("note").SetText("No")
+	r.press("save")
+	r.Close()
+	r.next("tasks.note").done(nil, errors.New("too short"))
+	r.want("not after a refusal", len(r.calls), 0)
+}
+
+// answerNewest has the server carry out the calls of handler that it has, the newest first,
+// until none is left, and gives each to keep.
+func (r *rig) answerNewest(handler string, keep func(map[string]any)) {
+	for i := len(r.calls) - 1; i >= 0; i = len(r.calls) - 1 {
+		for i >= 0 && r.calls[i].handler != handler {
+			i--
+		}
+		if i < 0 {
+			return
+		}
+		c := r.calls[i]
+		r.calls = slices.Delete(r.calls, i, i+1)
+		keep(c.args)
+		c.done(json.RawMessage(`{}`), nil)
+	}
+}
+
+// Whatever the server takes its time for, it has in the end what was typed last.
+func TestTheLastThingTypedIsKept(t *testing.T) {
+	r := openNotes(t)
+	for _, text := range []string{"Trim", "Trim the", "Trim the wick"} {
+		r.field("note").SetText(text)
+		r.pass(time.Second)
+	}
+	var kept []any
+	r.answerNewest("tasks.note", func(args map[string]any) { kept = append(kept, args["note"]) })
+	r.want("kept", kept, []any{"Trim", "Trim the wick"})
+	r.pass(time.Second)
+	r.calls = nil
+	r.press("save")
+	r.next("tasks.file")
+}
+
+// A press has the last thing typed before it, also when an older one is on its way, and one
+// that the server refuses holds up nothing.
+func TestAPressAfterTwoChanges(t *testing.T) {
+	r := openNotes(t)
+	r.field("note").SetText("No")
+	r.pass(time.Second)
+	c := r.next("tasks.note")
+	r.field("note").SetText("Fill the oil")
+	r.press("save")
+	r.want("while the first is on its way", len(r.calls), 0)
+	c.done(nil, errors.New("too short"))
+	c = r.next("tasks.note")
+	r.want("the second", c.args["note"], "Fill the oil")
+	r.want("then the press", len(r.calls), 0)
+	c.done(json.RawMessage(`{}`), nil)
+	r.says("Fill the oil", "Shortly")
+	r.next("tasks.file")
 }
 
 // notes answers the list with the rows keys, in that order.
@@ -304,5 +371,58 @@ func TestWhatIsTypedForAnotherRow(t *testing.T) {
 	c.done(json.RawMessage(`{}`), nil)
 	after(time.Second)
 	r.frame()
-	r.want("sent for the second", r.next("tasks.rename").args, map[string]any{"key": "b", "name": "Boat"})
+	c = r.next("tasks.rename")
+	r.want("sent for the second", c.args, map[string]any{"key": "b", "name": "Boat"})
+
+	name.SetText("Boats")
+	tree.Select(tree.VisibleNodes()[0])
+	name.SetText("Lamps")
+	after(2 * time.Second)
+	r.frame()
+	var sent []any
+	c.done(json.RawMessage(`{}`), nil)
+	r.answerNewest("tasks.rename", func(args map[string]any) { sent = append(sent, args["key"], args["name"]) })
+	r.want("both rows while another was on its way", sent, []any{"b", "Boats", "a", "Lamps"})
+}
+
+const lampPage = `package views
+
+type Lamp struct{}
+
+func (lamp *Lamp) Build() {
+	colour := inputs.NewTextInput("colour")
+	lamp.AddChild(colour)
+	save := inputs.NewButton("save", "Save")
+	lamp.AddChild(save)
+}
+
+const LampBindings = ` + "`" + `{"Wires": [
+  {"SenderID": "colour", "Signal": "Changed", "Command": "tasks.colour", "Args": [{"Name": "colour", "Widget": "colour"}],
+    "Then": [{"Command": "tasks.count"}]},
+  {"SenderID": "save", "Signal": "Clicked", "Command": "tasks.file", "Then": []}]}` + "`" + `
+`
+
+// A field whose change goes out at once has them carried out in their order too. A press waits
+// for none but those that wait themselves.
+func TestAFieldThatIsSentAtOnce(t *testing.T) {
+	r := open(t, lampPage)
+	colour := core.FindByID(r.View, "colour").(*inputs.TextInput)
+	press := core.FindByID(r.View, "save").(*inputs.Button).TriggerClick
+	colour.SetText("red")
+	c := r.next("tasks.colour")
+	r.want("at once", c.args["colour"], "red")
+	press()
+	r.next("tasks.file")
+	colour.SetText("blue")
+	press()
+	r.want("while the first is on its way", len(r.calls), 0)
+	c.done(nil, errors.New("the server is busy"))
+	c = r.next("tasks.colour")
+	r.want("the second", c.args["colour"], "blue")
+	r.next("tasks.file")
+	c.done(json.RawMessage(`{}`), nil)
+	r.next("tasks.count")
+	colour.SetText("green")
+	r.next("tasks.colour")
+	r.want("nothing is left over", len(r.calls), 0)
 }

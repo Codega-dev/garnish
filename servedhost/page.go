@@ -47,8 +47,9 @@ const callTimeout = 2 * time.Minute
 // cannot be shown, the Page says so (servedpage.Open). Its shape is declared in
 // page.glimmer.go.
 //
-// **invariant:** an answer to somebody who has signed out since is dropped, and so is one
-// that comes once the Page is unmounted.
+// **invariant:** an answer to somebody who has signed out since is dropped. One that comes once
+// the Page is unmounted reaches no widget (servedpage.View), and what was typed after that
+// call is sent.
 type Page struct {
 	*core.BaseWidget
 	o    Options
@@ -122,7 +123,7 @@ func (p *Page) call(handler string, args map[string]any, done func(json.RawMessa
 		defer cancel()
 		raw, err := client.PluginCall(ctx, handler, args)
 		p.o.Post(func() {
-			if now := p.o.Client(); p.ctx.Err() != nil || now == nil || now.APIKey != p.key {
+			if now := p.o.Client(); now == nil || now.APIKey != p.key || p.ctx.Err() != nil && (p.view == nil || p.Missing()) {
 				return
 			}
 			if err != nil {

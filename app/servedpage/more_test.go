@@ -77,10 +77,10 @@ func TestATableOfTheHandlers(t *testing.T) {
 	r.View.menu.Items[1].OnClick()
 	r.want("the other cell's", r.ran, []string{`open {"href":"/dig"}`})
 
-	r.all.do(Wire{SenderID: "tasks-list", Command: "expand"}, nil, &inputs.RowActivated{Key: "a1", Node: rows[1]})
+	r.all.do(command{in: r.all, wire: Wire{SenderID: "tasks-list", Command: "expand"}, row: &inputs.RowActivated{Key: "a1", Node: rows[1]}})
 	r.want("a row with none below it", r.shown(), []string{"Beds", "Dig"})
 	expand := func() {
-		r.all.do(Wire{SenderID: "tasks-list", Command: "expand"}, nil, &inputs.RowActivated{Key: "a", Node: rows[0]})
+		r.all.do(command{in: r.all, wire: Wire{SenderID: "tasks-list", Command: "expand"}, row: &inputs.RowActivated{Key: "a", Node: rows[0]}})
 	}
 	expand()
 	r.want("closed by a click", r.shown(), []string{"Beds"})

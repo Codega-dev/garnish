@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -58,13 +59,19 @@ type shop struct {
 	without bool
 	refuse  bool
 	asked   []string
+	counts  []string // what stock.count got
+	begun   atomic.Bool
+	hold    chan struct{} // the first stock.count is carried out once this is closed
 	file    string
 }
 
 func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+	if name == "stock.count" && s.hold != nil && !s.begun.Swap(true) {
+		<-s.hold
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	name := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 	s.asked = append(s.asked, name)
 	switch {
 	case name == "stock.views.describe" && s.without:
@@ -73,6 +80,11 @@ func (s *shop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"views": []map[string]string{{"kind": "stock", "source": stock}}})
 	case name == "stock.list":
 		_, _ = w.Write([]byte(`{"rows":[],"total":0,"note":"Three left"}`))
+	case name == "stock.count":
+		var args struct{ Count string }
+		_ = json.NewDecoder(r.Body).Decode(&args)
+		s.counts = append(s.counts, args.Count)
+		_, _ = w.Write([]byte(`{}`))
 	case name == "stock.file":
 		_, _ = w.Write([]byte(s.file))
 	case name == "stock.remove" && s.refuse:
@@ -190,6 +202,30 @@ func TestPage_ClosedWhileSomebodyTypes(t *testing.T) {
 	core.FindByID(r.page, "stock-count").(*inputs.TextInput).SetText("4")
 	core.FireUnmount(r.page)
 	r.until("what was typed", func() bool { return s.times("stock.count") == 1 })
+}
+
+// What was typed last is what the server has in the end, and what was pressed goes after that,
+// also when the screen goes away while something is on its way.
+func TestPage_ClosedWhileTheServerIsSlow(t *testing.T) {
+	s := &shop{hold: make(chan struct{})}
+	r := open(t, s)
+	goOn := sync.OnceFunc(func() { close(s.hold) })
+	t.Cleanup(goOn) // before the server is closed, which waits for it
+	r.until("the page and its rows", r.says("Three left"))
+	count := core.FindByID(r.page, "stock-count").(*inputs.TextInput)
+	count.SetText("4")
+	r.press("stock-list")
+	r.until("the first change", s.begun.Load)
+	count.SetText("5")
+	core.FireUnmount(r.page)
+	testwait.StaysDo(t, 100*time.Millisecond, "nothing overtakes it", r.step, func() bool { return s.times("stock.file")+s.times("stock.count") == 0 })
+	goOn()
+	r.until("what was pressed", func() bool { return s.times("stock.file") == 1 && s.times("stock.count") == 2 })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !slices.Equal(s.counts, []string{"4", "5"}) || s.asked[len(s.asked)-1] != "stock.file" {
+		t.Errorf("counts %q, asked %q", s.counts, s.asked)
+	}
 }
 
 // Where the owner has no page the screen says so, leads back, and shows the page once the

@@ -17,7 +17,8 @@ import (
 )
 
 // Call asks a handler of the server under the person's own key. done runs once, in the
-// goroutine of the user interface.
+// goroutine of the user interface, also when the page was closed meanwhile: what somebody
+// changed last may wait for it. It need not run once the person has signed out.
 type Call func(handler string, args map[string]any, done func(json.RawMessage, error))
 
 // Args are the arguments of a command, by name.
@@ -89,7 +90,7 @@ type View struct {
 
 	setting int // columns are being shown: what changes by that is no doing of the person's
 	typing  map[field]*typed
-	turn    []command // what waits for the server to have what is typed
+	turn    []command // what waits for the server to have what is typed or changed
 
 	missing bool // see Missing
 }
@@ -365,7 +366,7 @@ func (s *scope) run(w Wire, row *inputs.RowActivated) {
 		s.offer(w, row)
 		return
 	}
-	c := command{s, w, s.args(w.Args, row), row}
+	c := command{in: s, wire: w, args: s.args(w.Args, row), row: row}
 	s.withFile(w, c.args, func() { s.agreed(c) })
 }
 
@@ -376,16 +377,21 @@ func (s *scope) agreed(c command) {
 			return
 		}
 		body := s.args([]Arg{q.Body}, c.row)[cmp.Or(q.Body.Name, "0")]
-		s.o.Confirm(Question{q.Title, text(body), q.OK}, func() { s.inTurn(c) })
+		s.o.Confirm(Question{q.Title, text(body), q.OK}, func() {
+			if !s.over() {
+				s.inTurn(c)
+			}
+		})
 		return
 	}
 	s.settle(c)
 }
 
-func (s *scope) do(w Wire, args Args, row *inputs.RowActivated) {
+func (s *scope) do(c command) {
 	if s.over() {
 		return
 	}
+	w, args, row := c.wire, c.args, c.row
 	switch host := s.o.Commands[w.Command]; {
 	case w.noSave() != "": // a gap
 	case host != nil:
@@ -412,13 +418,12 @@ func (s *scope) do(w Wire, args Args, row *inputs.RowActivated) {
 		if w.Answer != "" {
 			s.waiting(w.Answer)
 		}
-		sent := s.sending(w)
 		s.o.Call(w.Command, args, func(raw json.RawMessage, err error) {
+			defer s.goOn()
+			c.ended(err)
 			if s.over() {
 				return
 			}
-			defer s.goOn()
-			sent(err)
 			s.tell(raw, err)
 			s.took(w, raw, err)
 			if err == nil {
@@ -427,7 +432,7 @@ func (s *scope) do(w Wire, args Args, row *inputs.RowActivated) {
 		})
 		return
 	}
-	s.sending(w)(nil)
+	c.ended(nil)
 	s.goOn()
 }
 

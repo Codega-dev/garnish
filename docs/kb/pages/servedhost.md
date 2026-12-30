@@ -28,7 +28,8 @@ screen := servedhost.New("stock", servedhost.Options{
   (`MaxSave`). In the browser it is a download; on the desktop the person chooses the folder, and
   no file there is written over (`app/savefile`). An application that shows pages without this
   screen has both with `PickFile` and `File`.
-- An answer that comes after the person signed out, or after the screen was closed, is dropped.
+- An answer that comes after the person signed out is dropped. One that comes after the screen was
+  closed shows nothing; what the person changed last, and waited for it, is sent then.
 - `Gaps` is for a test: what a page has that the application's vocabulary has not.
 - **Fit** has a page be as high as what is in it, for a part of a longer screen.
 
