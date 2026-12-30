@@ -57,15 +57,52 @@ func (p *Page) loadServed(kind string, o servedpage.Options, show func(*servedpa
 	o.Owner, o.Words, o.Commands, o.Confirm = wikiPlugin, words(), p.servedCommands(), p.servedQuestion
 	o.PickFile = servedhost.PickFile(p, p.post)
 	maps.Copy(o.Commands, own)
+	var view *servedpage.View // the last one shown
 	o.Call = func(handler string, args map[string]any, done func(json.RawMessage, error)) {
+		call := &servedCall{}
+		call.leave = func() {
+			delete(p.servedOut, call)
+			if view != nil && !view.Missing() {
+				view.Close() // before the answer, which shows nothing then
+				done(json.RawMessage(`{}`), nil)
+			}
+		}
+		if p.servedOut == nil {
+			p.servedOut = map[*servedCall]bool{}
+		}
+		p.servedOut[call] = true
 		w.Ask(strings.TrimPrefix(handler, wikiPlugin+"."), args, func(raw json.RawMessage, err error) {
+			if !p.servedOut[call] {
+				return
+			}
+			delete(p.servedOut, call)
 			if err != nil {
 				err = errors.New(plain(err))
 			}
 			done(raw, err)
 		})
+		if p.closed || p.wiki != w {
+			call.leave()
+		}
 	}
-	servedpage.Open(kind, o, show)
+	servedpage.Open(kind, o, func(v *servedpage.View) {
+		view = v
+		show(v)
+	})
+}
+
+// servedCall is a call of a page of the plugin's whose answer is still to come.
+type servedCall struct {
+	leave func() // closes the page, and has it send what waits for the answer
+}
+
+// leaveServed closes the plugin's pages that wait for an answer, once nobody asks the wiki for
+// its answers any more (WikiFS.Poll): it is another one, or the Page is gone. What was typed
+// and pressed in them is sent at once then, since the answer that it waits for never comes.
+func (p *Page) leaveServed() {
+	for call := range p.servedOut {
+		call.leave()
+	}
 }
 
 // openServed opens the plugin's page kind about the page in front in a dialog.

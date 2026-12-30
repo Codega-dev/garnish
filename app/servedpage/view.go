@@ -18,7 +18,9 @@ import (
 
 // Call asks a handler of the server under the person's own key. done runs once, in the
 // goroutine of the user interface, also when the page was closed meanwhile: what somebody
-// changed last may wait for it. It need not run once the person has signed out.
+// changed last may wait for it, and is lost without it. A host that can hear of no answer any
+// more closes the page (View.Close) and runs done at once, with an empty answer ({}). It need not
+// run once the person has signed out.
 type Call func(handler string, args map[string]any, done func(json.RawMessage, error))
 
 // Args are the arguments of a command, by name.

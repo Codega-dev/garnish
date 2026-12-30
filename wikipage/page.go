@@ -105,7 +105,9 @@ type Page struct {
 
 	servedPage servedPage // the plugin's page in a dialog
 	servedList servedList // the plugin's list of drafts
-	onDrafts   []func()   // to run when the drafts are there, see whenNamed
+	servedOut  map[*servedCall]bool
+	closed     bool     // the page is unmounted
+	onDrafts   []func() // to run when the drafts are there, see whenNamed
 
 	ask     askState
 	creates string // the folder the New dialog creates in
@@ -386,6 +388,7 @@ func (p *Page) useRepo(name string) {
 	p.dropSigning()
 	p.repos.name, p.general = name, nil
 	p.wiki = wikifs.New(p.bind.Endpoint, p.bind.Token)
+	p.leaveServed()
 	p.wiki.SetRepo(name)
 	p.wiki.SetLanguage(p.wantedLanguage())
 	p.wiki.Refused().Subscribe(p.refused.Publish)
@@ -434,6 +437,8 @@ func (p *Page) load() {
 }
 
 func (p *Page) close() {
+	p.closed = true
+	p.leaveServed()
 	p.dropSigning()
 	p.assist.drop()
 	if p.stopLive != nil {

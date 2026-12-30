@@ -895,3 +895,82 @@ func TestWhenNamed(t *testing.T) {
 		t.Error("the title has the id")
 	}
 }
+
+const notePage = `package views
+
+type Note struct{}
+
+func (note *Note) Build() {
+	note_text := inputs.NewTextInput("note-text")
+	note.AddChild(note_text)
+	note_file := inputs.NewButton("note-file", "File")
+	note.AddChild(note_file)
+}
+
+const NoteBindings = ` + "`" + `{"Wires": [
+  {"SenderID": "note-text", "Signal": "Changed", "Wait": 10, "Command": "wiki.note", "Args": [{"Name": "text", "Widget": "note-text"}], "Then": []},
+  {"SenderID": "note-file", "Signal": "Clicked", "Command": "wiki.file", "Then": []}]}` + "`" + `
+`
+
+// Nobody draws the wiki once it is left, or reads the answers of the server before. What was
+// typed and pressed until then is sent all the same.
+func TestServedPages_LeftWhileTheServerIsSlow(t *testing.T) {
+	for name, leave := range map[string]func(*rig){
+		"the wiki goes away": func(r *rig) { core.FireUnmount(r.p) },
+		"another repository": func(r *rig) { r.p.useRepo("other") },
+		"another person": func(r *rig) {
+			r.p.Retarget(Binding{Endpoint: r.srv.Endpoint(), Token: "another", Viewer: Viewer{ID: "u2"}})
+		},
+		"the dialog is closed": func(r *rig) { r.p.closeServed() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var mu sync.Mutex
+			var got []string
+			slow := make(chan struct{})
+			s := servedProblems(notePage)
+			serve := s.srv
+			s.srv = func(srv *wikifake.Server) {
+				serve(srv)
+				srv.Answer = func(op string, req map[string]any) (int, any, bool) {
+					if op != "note" && op != "file" {
+						return 0, nil, false
+					}
+					mu.Lock()
+					defer mu.Unlock()
+					got = append(got, strings.TrimSpace(op+" "+fmt.Sprint(req["text"])))
+					return http.StatusOK, map[string]any{}, true
+				}
+				srv.Hold = func(op string, _ map[string]any) {
+					if op == "note" {
+						<-slow
+					}
+				}
+			}
+			r := open(t, s)
+			free := sync.OnceFunc(func() { close(slow) })
+			t.Cleanup(free) // before the server is closed, which waits for it
+			has := func(want string) func() bool {
+				return func() bool {
+					mu.Lock()
+					defer mu.Unlock()
+					return slices.ContainsFunc(got, func(g string) bool { return strings.HasPrefix(g, want) })
+				}
+			}
+			r.showing("/_index.md")
+			r.p.OpenProblems()
+			r.until("the dialog", r.servedOpen)
+			view := r.p.servedPage.view
+			text := core.FindByID(view, "note-text").(*inputs.TextInput)
+			text.SetText("Trim")
+			r.until("the first text", has("note Trim"))
+			text.SetText("Trim the wick")
+			core.FindByID(view, "note-file").(*inputs.Button).TriggerClick()
+			leave(r)
+			if name == "the dialog is closed" {
+				free() // the wiki is still there, and keeps the order
+			}
+			r.until("the last text", has("note Trim the wick"))
+			r.until("what was pressed", has("file"))
+		})
+	}
+}

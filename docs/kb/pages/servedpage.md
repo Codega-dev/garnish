@@ -109,7 +109,8 @@ goroutine of the user interface. The server decides whether the person may call 
   another row of it is selected, the field shows what it holds now; what was typed until then
   goes to the server first, and so it does when the page is closed. What was pressed before that
   goes after it, and not at all when the server refuses what was typed. So a host runs the answer
-  of a call also after `Close`; it changes nothing on the screen any more.
+  of a call also after `Close`; it changes nothing on the screen any more. One that can hear of no
+  answer any more closes the page and answers with `{}` at once: then what waits is sent.
 - **What a column sets** runs no wire: a signal is something that the person did.
 - **A file for a handler**: an argument with `File`, the endings it may have, asks the person for
   a file, and the handler gets `{ name, data }`, `data` in base64. When they choose none, nothing
