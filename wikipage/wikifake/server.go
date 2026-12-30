@@ -98,8 +98,6 @@ type Server struct {
 	Outline map[string]any
 	// Older are the translations that have not changed since their source did.
 	Older []string
-	// Search is what the plugin has for searching beyond the pages (search.go).
-	Search Search
 	// Model: the server can translate. Each question about its jobs has them make one
 	// translation more, unless StuckJobs. Unlucky are translations that fail, by path, with why.
 	Model     bool
@@ -412,9 +410,6 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 		default:
 			return refusal{"HANDLER_ERROR", `wiki: this needs the git backend: the store has no "drafts" capability`}, nil
 		}
-	}
-	if answer := s.search(op, req, caller); answer != nil {
-		return answer, nil
 	}
 	if strings.HasPrefix(op, "translat") {
 		return s.translating(op, draft, branch, req, caller)
