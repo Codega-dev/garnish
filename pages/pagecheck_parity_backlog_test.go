@@ -45,7 +45,7 @@ var pagesUndeclaredBacklog = map[string]map[string]int{
 	"configure_binding.glimmer.go":  {"undeclared-running": 51},
 	"data_source_picker.glimmer.go": {"undeclared-running": 4},
 	"designer.glimmer.go":           {"undeclared-running": 4},
-	"gpu_queue.glimmer.go":          {"undeclared-running": 25},
+	"gpu_queue.glimmer.go":          {"undeclared-running": 20},
 	"main_page.glimmer.go":          {"undeclared-running": 44},
 	"new_page_dialog.glimmer.go":    {"undeclared-running": 70},
 	"settings.glimmer.go":           {"undeclared-running": 2},

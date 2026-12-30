@@ -16,6 +16,7 @@ func GlimmerFileBuilders() map[string]func(recvID string) core.Widget {
 		"NewAccessCheck()":      func(recvID string) core.Widget { return NewAccessCheck() },
 		"NewAccessPeople()":     func(recvID string) core.Widget { return NewAccessPeople() },
 		"NewAccessPerson()":     func(recvID string) core.Widget { return NewAccessPerson() },
+		"NewAccessRequests()":   func(recvID string) core.Widget { return NewAccessRequests() },
 		"NewAccessRoleEditor()": func(recvID string) core.Widget { return NewAccessRoleEditor() },
 		"NewAccessRoles()":      func(recvID string) core.Widget { return NewAccessRoles() },
 		"NewBoard()":            func(recvID string) core.Widget { return NewBoard() },

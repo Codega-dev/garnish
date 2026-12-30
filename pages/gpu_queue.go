@@ -154,23 +154,14 @@ func NewGpuQueue() *GpuQueue {
 	}
 	gpuQueue.Hints.StretchH, gpuQueue.Hints.StretchV = 1, 1
 	gpuQueue.Build()
-	gpuQueue.mountRuleForm()
 	gpuQueue.wire()
 	return gpuQueue
 }
 
-// mountRuleForm adds the rule editor as the detail view's third tab. It is
-// mounted here rather than declared in Build() because the form is a card
-// with a constructor that takes its id (it needs its host's targets and
-// handlers, so it is not on the designer palette), and a Build() that names
-// a constructor the catalog does not know cannot be parsed headless — the
-// designer, the page check and the render sweep would all skip the page.
-// The card's own fields are its glimmer file's; this only seats it.
-func (g *GpuQueue) mountRuleForm() {
-	if stack := g.detailStack(); stack != nil {
-		stack.AddTab("Rule", cards.NewGpuRuleForm("gpu-rule-card"))
-	}
-}
+// newGpuRuleForm is the rule editor in the detail view's third tab. Build names it through
+// this function because the card's own constructor is no entry of the designer's catalog,
+// and a function of the page's package is read as a widget the designer leaves alone.
+func newGpuRuleForm() *cards.GpuRuleForm { return cards.NewGpuRuleForm("gpu-rule-card") }
 
 // Update drains the work goroutines marshalled onto the UI thread.
 func (g *GpuQueue) Update() {

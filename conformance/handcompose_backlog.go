@@ -84,7 +84,6 @@ var handComposeFindingsBacklog = map[string]int{
 	"pages/configure_data_schema.go":    6,
 	"pages/designer.go":                 1,
 	"pages/designer_wiring.go":          1,
-	"pages/gpu_queue.go":                1,
 	"pages/groups.glimmer.go":           6, // .glimmer.go helpers outside Build/bindData
 	"pages/inspector.go":                1,
 	"pages/inspector_tab_header.go":     1,
