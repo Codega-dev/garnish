@@ -836,6 +836,7 @@ func (p *Page) bindComments(d *inputs.Discussion, ed *editors.Editor) {
 	src := discussion.NewEditorSource(nil, ed)
 	src.SetAuthor(p.commentAuthor())
 	src.NameOf = p.Options.AuthorName
+	src.Mentions = p.Options.Mentions
 	src.OnRefused = func(why string) { p.notify.Warning(refusedTopic+ed.Path, why) }
 	src.Bind(d)
 	if p.commentSrcs == nil {

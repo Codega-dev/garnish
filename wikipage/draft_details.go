@@ -2,6 +2,8 @@ package wikipage
 
 import (
 	"cmp"
+	"errors"
+	"io/fs"
 	"time"
 
 	"example.com/garnish/app/discussion"
@@ -30,12 +32,20 @@ func (p *Page) commentItems(comments []wikifs.DraftComment) []inputs.Comment {
 	return items
 }
 
-// mentions offers people for an "@". Who may not ask for them is offered nobody.
+// mentions offers people for an "@": those the server names, who may read these pages. Who
+// may not ask for them is offered nobody, and the server is not asked again.
 func (p *Page) mentions(query string, deliver func([]inputs.MentionCandidate)) {
 	p.aside.mentions++
-	n := p.aside.mentions
-	p.wiki.People(query, func(people []wikifs.Person, err error) {
-		if n != p.aside.mentions {
+	n, w := p.aside.mentions, p.wiki
+	if p.aside.nobody == w {
+		deliver(nil)
+		return
+	}
+	w.People(query, func(people []wikifs.Person, err error) {
+		if errors.Is(err, fs.ErrPermission) {
+			p.aside.nobody = w
+		}
+		if n != p.aside.mentions || p.wiki != w {
 			return
 		}
 		var out []inputs.MentionCandidate

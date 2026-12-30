@@ -474,6 +474,9 @@ the draft.
   the toolbar for an editor, in the bar for a reader.
 - A save of a page carries what changed in its review in the same `wiki.save_many`.
   With `review_error` the pages are saved and the reviews are sent until they are too.
+- An "@" in a comment or an answer offers the wiki's people (`wiki.people`), to whoever has
+  that grant. An editor picked in a new comment is told by mail, where the plugin sends any;
+  about an answer it sends none.
 - A comment, answer or suggestion by somebody else reaches an open page with the
   `wiki.changed` event.
 - A page that moves takes its comments along. When the save could not move them they

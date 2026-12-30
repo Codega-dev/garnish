@@ -139,6 +139,34 @@ func suggestedOn(ed *editors.Editor) string {
 	return strings.Join(out, "; ")
 }
 
+// The comments of a page offer the wiki's people for an "@", as those of a draft do.
+func TestACommentOnThePageMentionsSomebody(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.People = []map[string]string{{"id": "u2", "name": "Ann Lee"}, {"id": "u3", "name": "Anton Berg"}}
+	}})
+	r.draft("d1")
+	r.page("/guides/setup.md")
+	in := margin(r.p, "composer-text").(*inputs.TextInput)
+	r.ed().Selection = over(t, r.ed(), "this")
+	write(r.p, "First.") // which opens the margin
+	r.quiet(100 * time.Millisecond)
+	r.ed().Selection = over(t, r.ed(), "this")
+	r.tap(in.ID())
+	r.keys("@an")
+	r.until("both people", func() bool { return len(r.dropped()) == 2 })
+	r.keys("n")
+	r.until("only Ann", func() bool { who := r.dropped(); return len(who) == 1 && who[0] == "Ann Lee" })
+	r.key(core.KeyEnter)
+	r.keys("is it?")
+	if in.Text() != "@Ann Lee is it?" {
+		t.Fatalf("the composer has %q", in.Text())
+	}
+	margin(r.p, "composer-submit").(*inputs.Button).TriggerClick()
+	if got := said(r.ed()); !strings.Contains(got, ":[@Ann Lee](user:u2) is it?") {
+		t.Errorf("comments %q", got)
+	}
+}
+
 // Two people on one page without co-editing: a comment, an answer and a
 // suggestion reach the other's open editor while they are typing in it, and cost
 // them nothing.

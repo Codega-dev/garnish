@@ -279,6 +279,7 @@ func (p *Page) Wire(b Binding) {
 		RowFile:           func(e files.FileEntry) string { page, _ := p.wiki.RowPage(e, p.ref); return page },
 		Author:            func() string { return p.bind.Viewer.ID },
 		AuthorName:        p.personName,
+		Mentions:          p.mentions,
 		OnReviewStatus:    p.sync,
 		OnDirty:           func(string) { p.sync() }, // errorsText
 		Openers:           p.openers(),

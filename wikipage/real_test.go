@@ -73,6 +73,7 @@ func TestRealWiki(t *testing.T) {
 		{"a link to a file gives it", (*story).linksToFiles},
 		{"a deleted page comes back", (*story).restoresAPage},
 		{"the file of a new page is named", (*story).namesAFile},
+		{"somebody is named in a comment", (*story).mentions},
 		{"a list of questions is answered", (*story).answersAList}, // the server can search from now on
 		{"a second language and a guide", (*story).speaks},         // the wiki is another one after it
 		{"a guide is changed, printed in part and published", (*story).guides},
@@ -178,14 +179,6 @@ func (r *rig) point(text string, off int) (x, y int) {
 		r.draw()
 	}
 	return b.X + p.X + 1, b.Y + p.Y - ed.ScrollOffset() + 8
-}
-
-// keys types text as a keyboard does, into whatever has the focus.
-func (r *rig) keys(text string) {
-	for _, c := range text {
-		r.in.Type(string(c))
-		r.frame()
-	}
 }
 
 // typeAt clicks at a place in the text and types there.

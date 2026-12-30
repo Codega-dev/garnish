@@ -117,6 +117,29 @@ func TestCommentOnADraft(t *testing.T) {
 	}
 }
 
+// Who may not ask who there is, as somebody who only reads and comments, is offered nobody,
+// and the server refuses that once and not with every letter.
+func TestMentionsWithoutTheRight(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.refuse("people", http.StatusForbidden, "", "not authorized")
+	answers := 0
+	ask := func(query string) {
+		r.p.mentions(query, func(c []inputs.MentionCandidate) {
+			if answers++; len(c) > 0 {
+				t.Errorf("offers %v", c)
+			}
+		})
+	}
+	ask("")
+	r.until("the answer", func() bool { return answers == 1 })
+	ask("a")
+	ask("an")
+	if n := len(r.srv.Requests("people")); answers != 3 || n != 1 {
+		t.Errorf("%d answers from %d questions", answers, n)
+	}
+}
+
 // The list leads to a draft's signatures without opening the draft.
 func TestTheSignaturesOfAListedDraft(t *testing.T) {
 	r := open(t, setup{srv: func(s *wikifake.Server) { s.Signs = signState(true) }})

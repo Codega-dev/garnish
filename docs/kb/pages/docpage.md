@@ -42,6 +42,7 @@ Set `Page.Options` before `Wire`. Every field is optional.
 | `OnOpenError` | takes a file that could not be opened; true means the host shows it | the page's alert |
 | `Author` | the signed-in person's id, who signs comments and co-edits | the operating system's user |
 | `AuthorName` | the name shown for an author's id | the id |
+| `Mentions` | offers the people for an "@" in a comment; who is picked is in the text as `[@Name](user:<id>)` | an "@" is text |
 | `ConfigureExplorer` | changes the explorer's editing hooks each time it is bound | the backend's own |
 | `RowFile` | says which file a row of the explorer opens | the row's own path |
 | `TabTitle` | names a tab | the file's name |

@@ -42,6 +42,7 @@ by `OMNI_E2E_DATABASE_URL`; its default is a local one.
    answered by a model that is made up, once omni's search plugin is there, and Rita may
    not. Rita follows links to files that are no pages.
    Eli deletes a page and has it back. Eli names the file of a new page.
+   Eli names Emma in a comment.
    At the end the wiki gets a second language and a guide, which a reader switches
    between, follows and prints. So this test is the last.
 

@@ -19,6 +19,7 @@ import (
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/mainwindow"
+	"github.com/ricochet2200/glimmer/popup"
 	"github.com/ricochet2200/glimmer/theme"
 	"github.com/ricochet2200/glimmer/themes"
 )
@@ -363,6 +364,34 @@ func (r *rig) key(k core.Key, mods ...core.Key) {
 		r.in.SetKey(m, false)
 	}
 	r.frame()
+}
+
+// keys types text as a keyboard does, into whatever has the focus.
+func (r *rig) keys(text string) {
+	for _, c := range text {
+		r.in.Type(string(c))
+		r.frame()
+	}
+}
+
+// dropped are the rows of the list that is open over the page, as it is drawn.
+func (r *rig) dropped() []string {
+	var out []string
+	var in func(core.Widget)
+	in = func(w core.Widget) {
+		if tree, ok := w.(*inputs.Tree); ok {
+			for _, n := range tree.VisibleNodes() {
+				out = append(out, n.Label)
+			}
+		}
+		for _, c := range w.Base().Children() {
+			in(c)
+		}
+	}
+	for _, w := range popup.Widgets() {
+		in(w)
+	}
+	return out
 }
 
 func (r *rig) isOpen(dialog string) bool { return r.p.dialog(dialog).IsOpen() }

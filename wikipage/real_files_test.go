@@ -10,6 +10,7 @@ import (
 	"example.com/garnish/app/wikifs"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
 )
 
 // linksToFiles has Rita follow links to files that are no pages.
@@ -102,5 +103,48 @@ func (s *story) namesAFile() {
 	r.until("the new folder in the list", func() bool {
 		return slices.ContainsFunc(r.p.pages(), func(pg wikifs.Page) bool { return pg.Path == "/guides/rope-work/_index.md" })
 	})
+	s.discards()
+}
+
+// mentions has Eli name Emma in a comment on a page; Rita, who may comment but not ask who
+// there is, is offered nobody.
+func (s *story) mentions() {
+	const page = "/guides/setup.md"
+	eli, rita, emma := s.eli, s.rita, s.srv.People["emma"]
+	together(eli, rita)
+	s.newDraft("Ropes", page)
+	eli.ed().Selection = over(s.T, eli.ed(), "Moor")
+	if !eli.p.docs.CommentsShown() {
+		eli.p.docs.ToggleComments()
+		eli.frame()
+	}
+	in := margin(eli.p, "composer-text").(*inputs.TextInput)
+	eli.press(in.ID())
+	eli.keys("@E")
+	eli.until("several people to be offered", func() bool { return len(eli.dropped()) > 1 })
+	eli.keys("mm")
+	eli.until("only Emma to be offered", func() bool {
+		who := eli.dropped()
+		return len(who) == 1 && strings.HasPrefix(who[0], emma.Name)
+	})
+	eli.shot("mention")
+	eli.key(core.KeyEnter)
+	eli.keys("which rope?")
+	if in.Text() != "@"+emma.Name+" which rope?" {
+		s.Fatalf("the composer has %q", in.Text())
+	}
+	eli.press(margin(eli.p, "composer-submit").ID())
+	want := s.srv.People["eli"].ID + ":[@" + emma.Name + "](user:" + emma.ID + ") which rope?"
+	eli.until("the comment", func() bool { return strings.Contains(said(eli.ed()), want) && !eli.p.HasUnsavedChanges() })
+	rita.chooseDraft(s.draft, page)
+	rita.until("the comment at Rita's", func() bool { return strings.Contains(said(rita.ed()), want) })
+	rita.press(margin(rita.p, "composer-text").ID())
+	rita.keys("@E")
+	rita.until("the refusal", func() bool { return rita.p.aside.nobody == rita.p.wiki })
+	if who := rita.dropped(); len(who) > 0 {
+		s.Errorf("Rita is offered %q", who)
+	}
+	margin(rita.p, "composer-text").(*inputs.TextInput).SetText("")
+	rita.chooseDraft("", page)
 	s.discards()
 }

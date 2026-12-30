@@ -4,6 +4,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
 )
 
 // Options are the hooks a host sets on a Page before Wire. Every field is
@@ -64,6 +65,10 @@ type Options struct {
 	// AuthorName is the name shown beside a comment for its author's id. Nil,
 	// or an empty answer, shows the id.
 	AuthorName func(id string) string
+	// Mentions offers the people for an "@" in a comment (inputs.Discussion's
+	// SetMentionSupplier). One who is picked is in the comment as "[@Name](user:<id>)".
+	// Nil offers nobody, and an "@" is text.
+	Mentions func(query string, deliver func([]inputs.MentionCandidate))
 	// ConfigureExplorer runs each time the explorer is bound to a backend, after
 	// its editing hooks are set, so a host can replace or clear them.
 	ConfigureExplorer func(*files.FileExplorer)

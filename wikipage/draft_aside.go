@@ -3,6 +3,7 @@ package wikipage
 import (
 	"net/url"
 
+	"example.com/garnish/app/wikifs"
 	"github.com/ricochet2200/glimmer/clipboard"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/menus"
@@ -12,8 +13,9 @@ import (
 // draftAside is what is being done to a draft beside its pages: mentioning somebody in
 // its comments, following a link to its row.
 type draftAside struct {
-	mentions int       // counts the questions for people after an "@"; an earlier one's answer is dropped
-	wanted   files.Ref // the row to open once it is listed
+	mentions int            // counts the questions for people after an "@"; an earlier one's answer is dropped
+	wanted   files.Ref      // the row to open once it is listed
+	nobody   *wikifs.WikiFS // the wiki whose server does not tell this person who there is
 }
 
 // draftLink is an address other people can open: of the list of drafts, with the
