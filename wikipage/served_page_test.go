@@ -480,9 +480,113 @@ func TestServedPages_TheSearch(t *testing.T) {
 	}
 	mu.Unlock()
 	in("list").(*inputs.Button).TriggerClick()
-	r.until("the answer sheet", v.sheet.IsVisible)
+	r.until("the list of questions, which is not there", func() bool { return r.visible("wiki-sheet-served") && v.sheet.view.Missing() })
 	if v.find("wiki-search-served").Base().IsVisible() {
-		t.Error("the page covers the answer sheet")
+		t.Error("the search covers the list of questions")
+	}
+}
+
+// What was typed in the list just before the repository changes goes to the list it was typed
+// in, and the other repository shows its own.
+func TestServedPages_AListOfQuestionsInTwoRepositories(t *testing.T) {
+	page := pluginPage(t, "answer_sheet")
+	var mu sync.Mutex
+	kept := map[string]string{}
+	views := func(s *wikifake.Server) { s.Views = []map[string]string{{"kind": "answer_sheet", "source": page}} }
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		views(s)
+		yard(views)(s)
+		s.Answer = func(op string, req map[string]any) (int, any, bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			repo, _ := req["repo"].(string)
+			switch op {
+			case "sheet.rows":
+				return http.StatusOK, map[string]any{"may": true, "total": 1, "rows": []any{map[string]any{"key": "1", "record": map[string]any{"question": kept[repo]}}}}, true
+			case "sheet.edit":
+				kept[repo], _ = req["question"].(string)
+				return http.StatusOK, map[string]any{}, true
+			}
+			return 0, nil, false
+		}
+	}})
+	question := func() *inputs.TextInput {
+		if r.p.search.sheet.view == nil {
+			return nil
+		}
+		in, _ := core.FindByID(r.p.search.sheet.view, "wiki-row-question").(*inputs.TextInput)
+		return in
+	}
+	r.p.OpenAnswers()
+	r.until("the list", func() bool { return question() != nil })
+	question().SetText("Who winds the clock?")
+	r.pickRepo("yard")
+	r.until("the yard", func() bool { return r.p.Repo() == "yard" })
+	r.until("what was typed", func() bool { mu.Lock(); defer mu.Unlock(); return kept[""] == "Who winds the clock?" })
+	r.p.OpenAnswers()
+	r.until("the list of the yard", func() bool { return question() != nil })
+	if got := question().Text(); got != "" {
+		t.Errorf("the yard's list has %q", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if _, there := kept["yard"]; there {
+		t.Errorf("the yard's list got %q", kept["yard"])
+	}
+}
+
+// The list of questions has an address of its own, takes a file and gives one, and leads back
+// to the search it was opened from.
+func TestServedPages_AListOfQuestions(t *testing.T) {
+	h := history(t, "#/?view=answers")
+	page, saved := pluginPage(t, "answer_sheet"), ""
+	question := "Who trims the lamp?"
+	r := open(t, setup{
+		opts: func() Options {
+			o := solo()
+			o.SaveFile = func(name string, data []byte, done func(error)) { saved = name + ": " + string(data); done(nil) }
+			return o
+		}(),
+		srv: func(s *wikifake.Server) {
+			s.Views = []map[string]string{{"kind": "answer_sheet", "source": page}}
+			s.Answer = func(op string, req map[string]any) (int, any, bool) {
+				switch op {
+				case "sheet.rows":
+					source := map[string]any{"key": "about.md", "label": "About us", "record": map[string]any{"question": "1", "path": "about.md", "use": true, "note": "cited", "href": "/about.md"}}
+					return http.StatusOK, map[string]any{"may": true, "filled": true, "total": 1, "rows": []any{map[string]any{"key": "1",
+						"record": map[string]any{"question": question, "answer": "The watch.", "run": "Answer again", "ready": true, "sourced": true, "sources": []any{source}}}}}, true
+				case "sheet.edit":
+					question = req["question"].(string)
+					return http.StatusOK, map[string]any{}, true
+				case "sheet.file":
+					return http.StatusOK, map[string]any{"name": "answers.csv", "text": question}, true
+				}
+				return 0, nil, false
+			}
+		},
+	})
+	v := r.p.search
+	in := func(id string) core.Widget { return core.FindByID(v.sheet.view, id) }
+	r.until("the list", func() bool {
+		return v.sheet.view != nil && in("wiki-source-title") != nil && r.visible("wiki-sheet-served")
+	})
+	in("wiki-row-question").(*inputs.TextInput).SetText("Who winds the clock?")
+	in("wiki-sheet-download").(*inputs.Button).TriggerClick()
+	r.until("the file", func() bool { return saved != "" })
+	if saved != "answers.csv: Who winds the clock?" { // with what was typed just before
+		t.Errorf("saved %q", saved)
+	}
+	in("wiki-sheet-back").(*inputs.Button).TriggerClick()
+	if !r.p.SearchShown() || r.visible("wiki-sheet-served") || !strings.HasPrefix(h.url, "#/?view=search") {
+		t.Errorf("the button leads to %q", h.url)
+	}
+	r.p.OpenAnswers()
+	r.until("the list again", func() bool { return r.visible("wiki-sheet-served") })
+	r.frame()
+	r.tapIn(v.sheet.view, "wiki-source-title")
+	r.showing("/about.md")
+	if r.p.SearchShown() {
+		t.Error("the list covers the page it led to")
 	}
 }
 

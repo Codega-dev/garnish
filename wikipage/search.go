@@ -12,7 +12,7 @@ import (
 )
 
 // SearchView is the search of the published pages, in the place of the pages: the plugin's
-// page for it or, over that, the sheet that answers a list of questions. Its shape is
+// page for it or, over that, its page that answers a list of questions. Its shape is
 // declared in search.glimmer.go.
 //
 // Each search has an address (searchAsk), so that it can be sent to somebody and the
@@ -21,11 +21,10 @@ import (
 // **invariant:** the pages stay open behind it, with their unsaved text.
 type SearchView struct {
 	*inputs.Container
-	page    *Page
-	sheet   *AnswerSheet
-	ask     searchAsk             // what shows, or is to
-	options *wikifs.SearchOptions // for the sheet, nil until the server said
-	served  servedSearch
+	page   *Page
+	ask    searchAsk // what shows, or is to
+	served servedSearch
+	sheet  servedSheet
 }
 
 // searchAsk is a search as its address has it.
@@ -34,7 +33,7 @@ type searchAsk struct {
 	modes    []string // in the order of searchModes
 	guides   []string
 	unlisted bool
-	sheet    bool // the answer sheet shows, over the search that the rest is
+	sheet    bool // the list of questions shows, over the search that the rest is
 }
 
 // searchModes are the ways to search, as their results are ordered.
@@ -43,7 +42,7 @@ var searchModes = []string{wikifs.SearchSmart, wikifs.SearchWord, wikifs.SearchT
 const (
 	// searchQuery is what the address of a search asks for.
 	searchQuery = "search"
-	// answersQuery is what the address of the answer sheet asks for.
+	// answersQuery is what the address of the list of questions asks for.
 	answersQuery = "answers"
 	// searchKey keeps the ways to search the person last chose.
 	searchKey = "wiki-search"
@@ -51,7 +50,7 @@ const (
 	unlistedScope = ":unlisted"
 )
 
-// equal reports whether a and b find the same. The sheet finds nothing.
+// equal reports whether a and b find the same. The list of questions finds nothing.
 func (a searchAsk) equal(b searchAsk) bool {
 	return a.query == b.query && slices.Equal(a.modes, b.modes) && slices.Equal(a.guides, b.guides) && a.unlisted == b.unlisted
 }
@@ -97,12 +96,10 @@ func newSearchView() *SearchView {
 	v.SetSelf(v)
 	catalog.ApplyVariant(v.Container, "Container", "Plain")
 	v.Build()
-	v.sheet = v.find("wiki-sheet").(*AnswerSheet)
-	v.sheet.view = v
 	return v
 }
 
-// find finds a widget of the view. The plugin's page may use the same ids, and is the last
+// find finds a widget of the view. The plugin's pages may use the same ids, and are the last
 // in the tree for that.
 func (v *SearchView) find(id string) core.Widget { return core.FindByID(v, id) }
 
@@ -126,6 +123,13 @@ const searchID = "wiki-search"
 
 // SearchShown reports whether the search is in the place of the pages.
 func (p *Page) SearchShown() bool { return p.pane == searchID }
+
+// OpenAnswers shows the page that answers a list of questions, in the place of the pages.
+func (p *Page) OpenAnswers() {
+	p.start()
+	p.showSearchFor(searchAsk{sheet: true})
+	p.give(p.searchAddress(p.search.ask))
+}
 
 func (p *Page) showSearchFor(ask searchAsk) {
 	if !p.SearchShown() {
@@ -163,19 +167,22 @@ func (p *Page) searchAddress(a searchAsk) string {
 
 // connected drops what was found: another person, or another server.
 func (v *SearchView) connected() {
-	v.options, v.ask = nil, searchAsk{}
+	v.ask = searchAsk{}
 	if v.served.view != nil {
 		v.served.view.Close()
 	}
 	v.served = servedSearch{asked: v.served.asked + 1}
-	v.sheet.connected()
+	if v.sheet.view != nil {
+		v.sheet.view.Close()
+	}
+	v.sheet = servedSheet{asked: v.sheet.asked + 1}
 	v.sync()
 }
 
-// openSheet shows the answer sheet.
-func (v *SearchView) openSheet() {
+// showSheet shows the list of questions, or the search behind it again.
+func (v *SearchView) showSheet(on bool) {
 	ask := v.ask
-	ask.sheet = true
+	ask.sheet = on
 	v.changed(ask)
 }
 
@@ -199,65 +206,20 @@ func (a searchAsk) within(picked []string) searchAsk {
 	return a
 }
 
-// run shows ask: in the plugin's page, or in the sheet.
+// run shows ask: a search, or the list of questions over it.
 func (v *SearchView) run(ask searchAsk) {
-	if v.ask.sheet = ask.sheet; !ask.sheet {
-		v.runServed(ask)
+	if v.ask.sheet = ask.sheet; ask.sheet {
+		v.runSheet()
 		return
 	}
-	v.sync()
-	if v.options != nil {
-		return
-	}
-	w := v.page.wiki
-	w.SearchOptions(func(o wikifs.SearchOptions, _ error) {
-		if v.page.wiki == w { // a server that cannot say writes no answers
-			v.options = &o
-			v.sync()
-		}
-	})
+	v.runServed(ask)
 }
 
-// sync shows the sheet or the plugin's page, and until there is one, that it is on its way.
+// sync shows the page of the plugin's that is asked for, and until there is one, that it is on
+// its way.
 func (v *SearchView) sync() {
-	sheet, page := v.ask.sheet && v.options != nil, !v.ask.sheet && v.served.state == listServed
+	sheet, page := v.ask.sheet && v.sheet.view != nil, !v.ask.sheet && v.served.state == listServed
+	v.find("wiki-sheet-served").Base().SetVisible(sheet)
 	v.find("wiki-search-served").Base().SetVisible(page)
 	v.find("wiki-search-state").Base().SetVisible(!sheet && !page)
-	if sheet != v.sheet.IsVisible() {
-		if v.sheet.SetVisible(sheet); sheet {
-			v.sheet.open()
-		}
-	}
-}
-
-// offerScope puts the guides in a choice of where to look, where there are some, and in it
-// what ask has. offered are the ones it was given last.
-func (v *SearchView) offerScope(box *inputs.ComboBox, offered *[]wikifs.Guide, ask searchAsk) {
-	guides := v.page.wiki.Guides()
-	box.SetVisible(len(guides) > 0)
-	if len(guides) == 0 {
-		return
-	}
-	var pairs []inputs.ComboOption
-	for _, g := range guides {
-		pairs = append(pairs, inputs.ComboOption{Label: g.Title, Value: g.File})
-	}
-	pairs = append(pairs, inputs.ComboOption{Label: "Pages in no guide", Value: unlistedScope})
-	if !slices.Equal(guides, *offered) {
-		*offered = guides
-		box.SetOptionPairs(pairs)
-	}
-	want := slices.Clone(ask.guides)
-	if ask.unlisted {
-		want = append(want, unlistedScope)
-	}
-	if !slices.Equal(want, box.Values()) {
-		box.SetValues(want)
-	}
-}
-
-// open shows a place that was found. Back leads to the results again.
-func (v *SearchView) open(path, anchor string) {
-	v.page.uncover()
-	v.page.openPath(path, anchor)
 }

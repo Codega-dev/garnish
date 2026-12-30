@@ -12,7 +12,7 @@ import (
 
 // pluginPages are the kinds of the plugin's pages that the Page shows.
 var pluginPages = []string{"problems", "page_history", "draft_list", "draft_publish", "search", "languages", "guides", "print_choice", "sync_questions",
-	"draft_changes", "rename_draft", "assign_draft"}
+	"draft_changes", "rename_draft", "assign_draft", "answer_sheet"}
 
 // pluginPage is the source of a page of omni's wiki plugin.
 func pluginPage(t testing.TB, kind string) string {

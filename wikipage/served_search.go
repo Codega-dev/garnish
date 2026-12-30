@@ -49,7 +49,7 @@ func (v *SearchView) runServed(ask searchAsk) {
 	_, lang := w.Languages()
 	p.loadServed("search", servedpage.Options{Params: map[string]any{"lang": lang}, Commands: servedpage.Commands{
 		"searched": v.searched,
-		"answers":  func(servedpage.Args) { v.openSheet() },
+		"answers":  func(servedpage.Args) { v.showSheet(true) },
 		"close":    func(servedpage.Args) { v.back() },
 	}}, func(view *servedpage.View) {
 		if v.served.asked != asked || p.wiki != w {

@@ -348,20 +348,13 @@ address: `#/?view=search&q=<words>&by=smart+word+title&in=<guide>`.
 
 ### Answers to a list of questions
 
-"Answer a list…" opens a sheet with a row for each question (`answer_sheet.go`,
-`#/?view=answers`): from a CSV file, pasted from a spreadsheet, or typed. Six questions are
-with the server at a time. A row has its question, instructions of its own, the answer,
-which can be corrected, which of the questions in it are not answered, and the pages it
-rests on. A page that is unticked is left out of the row's next answer.
-
-"How to answer" replaces the server's instructions for all rows. Its rules, which keep
-answers to what the pages say, stay. Rows answered with other instructions are offered to
-be answered again.
-
-"Save as CSV" writes the columns Original Input, Instructions, Output, Input Sources, Cited
-Sources, Unanswered Questions and Sheet Instructions, and "Open a CSV…" reads them back. In
-any other file the first column is the questions. Rows with an answer are not asked again.
-The sheet is kept on the device for the person (`Options.App`) until they clear it.
+"Answer a list…" opens the plugin's page `answer_sheet` (`#/?view=answers`, `served_sheet.go`):
+a card for each question, from a CSV file, pasted or typed, with its answer and the pages that
+it rests on. The list is on the server, for the person, and what it can do is the plugin's
+(`../omni/docs/kb/plugins/wiki/wiki.md`, "The list of questions"). The Page gives the parameter
+`lang` and the command `close`, which leads back to the search, and has the file dialogs. On a
+server whose wiki plugin has no such page, it says so. What is typed just before the person goes
+on to another repository is still sent, to the list it was typed in.
 
 ## Reading
 

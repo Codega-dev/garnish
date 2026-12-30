@@ -58,7 +58,7 @@
 //	new_draft
 //	searched      a search that the person made in "search", for the address and for next
 //	              time: query, smart, word and title, and in, the guides to look in
-//	answers       in "search", the sheet for a list of questions
+//	answers       in "search", the plugin's page that answers a list of questions
 //	close, message
 //
 // and the slots

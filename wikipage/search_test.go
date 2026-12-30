@@ -13,24 +13,6 @@ import (
 	"github.com/ricochet2200/glimmer/nav"
 )
 
-func setupAnswer(s *wikifake.Server) {
-	s.Search.Answers = map[string]map[string]any{"What comes first?": {
-		"confidence": "high", "text": "The setup comes first.",
-		"sources": []any{
-			map[string]any{"path": "guides/setup.md", "title": "Setup guide", "cited": true, "sections": []any{map[string]any{"title": "Next steps", "anchor": "next-steps", "excerpt": "Read."}}},
-			map[string]any{"path": "about.md", "title": "About us", "cited": false, "sections": []any{map[string]any{"excerpt": "Who."}}},
-		}}}
-}
-
-// walk visits w and everything in it, from the top down, until visit says no.
-func walk(w core.Widget, visit func(core.Widget) bool) {
-	if visit(w) {
-		for _, c := range w.Children() {
-			walk(c, visit)
-		}
-	}
-}
-
 func (r *rig) tapIn(w core.Widget, id string) {
 	r.Helper()
 	b := core.FindByID(w, id).Bounds()

@@ -38,7 +38,7 @@ type place struct {
 	anchor string
 	drafts bool   // the list of drafts, and no page
 	langs  bool   // how the translations stand, and no page
-	search string // a search or the answer sheet, and no page: "?" and its searchAsk, encoded
+	search string // a search or the list of questions, and no page: "?" and its searchAsk, encoded
 	view   string // what "view" asks for, of the repository href may name, and its query
 	query  string
 	led    bool // one of the wiki's redirects led here
