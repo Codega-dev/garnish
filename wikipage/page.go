@@ -963,6 +963,7 @@ func (p *Page) openLinked(from, href string) {
 
 // Update runs what background work left for the UI goroutine.
 func (p *Page) Update() {
+	p.closed = false // it is on the screen, perhaps again
 	p.start()
 	p.poll()
 }

@@ -974,3 +974,13 @@ func TestServedPages_LeftWhileTheServerIsSlow(t *testing.T) {
 		})
 	}
 }
+
+// A host may put the wiki away and show it again. Its pages of the plugin work then.
+func TestServedPages_ShownAgain(t *testing.T) {
+	r := open(t, servedProblems(problemsPage))
+	r.showing("/_index.md")
+	core.FireUnmount(r.p)
+	r.frame()
+	r.p.OpenProblems()
+	r.until("the answer", func() bool { return r.servedOpen() && r.servedNote() == "One in <>" })
+}
