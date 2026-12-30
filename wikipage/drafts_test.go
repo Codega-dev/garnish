@@ -529,6 +529,25 @@ func TestAnOvertakenListOfDraftsIsDropped(t *testing.T) {
 	}
 }
 
+// A draft that somebody opens by its link has all its commands before the list of drafts is
+// there, which can take a while.
+func TestTheMenuOfADraftDoesNotWaitForTheList(t *testing.T) {
+	list := make(chan struct{})
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.Hold = func(op string, _ map[string]any) {
+			if op == "drafts.list" {
+				<-list
+			}
+		}
+	}})
+	t.Cleanup(func() { close(list) })
+	r.p.OpenHref("/guides/setup?draft=d1")
+	r.until("the page in the draft", func() bool { return r.p.ref == "d1" && r.p.active == "/guides/setup.md" })
+	r.menu("Changes in this draft…")
+	r.menu("Bring in published changes")
+	r.until("the published changes", func() bool { return len(r.srv.Requests("draft.sync")) == 1 })
+}
+
 // Times show in the person's zone, whatever zone the server wrote them in.
 func TestTimes(t *testing.T) {
 	was := zone
