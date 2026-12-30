@@ -69,23 +69,15 @@ func (p *Page) addDeckPicture(file string, ed *editors.Editor, stage *slideedit.
 
 // pickDeckPicture asks for the file of a picture.
 func (p *Page) pickDeckPicture(file string, ed *editors.Editor, stage *slideedit.DeckEditor, at slideedit.PictureSlot) {
-	ask := files.NewOpenFileDialog("wiki-deck-picture")
-	ask.Title = "Choose a picture"
-	ask.Filters = []files.FileFilter{{Label: "Pictures", Patterns: []string{"*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp"}}}
-	ask.OnCancel = func() { ask.Dispose() }
-	ask.OnAccept = func(chosen []files.FileEntry) {
-		defer ask.Dispose()
-		if len(chosen) == 0 {
-			return
-		}
-		data, err := files.DefaultReadFile(chosen[0].Path)
+	p.openFile([]string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}, func(name string, data []byte, err error) {
 		if err != nil {
 			p.opts.Notify.Error(imageTopic(file), "The picture was not added: "+plain(err)+".")
 			return
 		}
-		_, _ = p.addDeckPicture(file, ed, stage, at, data, strings.TrimPrefix(path.Ext(chosen[0].Path), "."))
-	}
-	ask.OpenIn(p)
+		if p.docs.EditorAt(file) == ed {
+			_, _ = p.addDeckPicture(file, ed, stage, at, data, strings.TrimPrefix(path.Ext(name), "."))
+		}
+	})
 }
 
 // speakerIn reads in the language lang what names none itself.

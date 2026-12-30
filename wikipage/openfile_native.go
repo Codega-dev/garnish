@@ -5,16 +5,21 @@ package wikipage
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/ricochet2200/glimmer/files"
 )
 
-// openFile asks for a file that ends in ext and reads it. Nothing is reported when the
+// openFile asks for a file that ends in one of exts and reads it. Nothing is reported when the
 // person chooses none.
-func (p *Page) openFile(ext string, done func(name string, data []byte, err error)) {
+func (p *Page) openFile(exts []string, done func(name string, data []byte, err error)) {
 	d := files.NewOpenFileDialog("wiki-open-file")
 	d.Title = "Open"
-	d.Filters = []files.FileFilter{{Label: "*" + ext, Patterns: []string{"*" + ext}}, {Label: "All files (*)"}}
+	patterns := make([]string, len(exts))
+	for i, ext := range exts {
+		patterns[i] = "*" + ext
+	}
+	d.Filters = []files.FileFilter{{Label: strings.Join(patterns, " "), Patterns: patterns}, {Label: "All files (*)"}}
 	if home, err := os.UserHomeDir(); err == nil {
 		d.InitialDir = home
 	}

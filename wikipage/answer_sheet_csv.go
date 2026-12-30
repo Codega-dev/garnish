@@ -91,7 +91,7 @@ const (
 var sheetColumns = []string{colQuestion, colRowHow, colAnswer, colSources, colCited, colOpen, colStyle}
 
 // readSheet reads the questions of a CSV file: the first column, below a header or not, or
-// all that writeSheet wrote. An older file with fewer columns is read by its header.
+// all that writeSheet wrote. A file with fewer of its columns is read by its header.
 //
 // **Ensures:** a cell may hold line breaks and commas when it is quoted. Rows without a
 // question are left out.

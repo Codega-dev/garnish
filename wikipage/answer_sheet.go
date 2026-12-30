@@ -382,7 +382,7 @@ const sheetTopic = "wiki-sheet"
 
 func (s *AnswerSheet) upload() {
 	p := s.view.page
-	p.openFile(".csv", func(name string, content []byte, err error) {
+	p.openFile([]string{".csv"}, func(name string, content []byte, err error) {
 		var rows []sheetRow
 		if err == nil {
 			rows, err = readSheet(content, ',')
