@@ -208,7 +208,7 @@ func TestAHostOpensHomeAndDrafts(t *testing.T) {
 	r.p.OpenHome()
 	r.showing("/_index.md")
 	r.p.OpenDrafts()
-	r.until("the drafts", func() bool { return r.p.DraftsShown() && r.draftRow("d1") != nil })
+	r.until("the drafts", func() bool { return r.p.DraftsShown() && r.p.draftRow("d1") != nil })
 	r.p.OpenHome()
 	r.until("the front page", func() bool { return !r.p.DraftsShown() && r.p.docs.IsVisible() })
 }

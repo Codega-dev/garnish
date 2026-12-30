@@ -137,7 +137,7 @@ type reviewDialogs struct {
 }
 
 func (p *Page) closeReviews() {
-	for _, id := range []string{"wiki-version-dialog", "wiki-sign-dialog"} {
+	for _, id := range []string{"wiki-version-dialog", "wiki-sign-dialog", "wiki-compare-dialog"} {
 		p.dialog(id).Close()
 	}
 	p.closeServed()
@@ -186,32 +186,6 @@ func (p *Page) mount(kind, slot string, own func(map[string]func()) ServedView, 
 	return v
 }
 
-// draftText makes a draft's row readable: a screen's labels hold text.
-func (p *Page) draftText(row map[string]any) map[string]any {
-	out := map[string]any{}
-	for k, v := range row {
-		out[k] = v
-	}
-	if list, ok := row["pages"].([]any); ok {
-		names := []string{}
-		for _, v := range list {
-			if s, ok := v.(string); ok {
-				names = append(names, p.PageTitle("/"+strings.TrimPrefix(s, "/")))
-			}
-		}
-		out["pages"] = strings.Join(names, ", ")
-	}
-	if n, ok := row["errors"].(float64); ok {
-		out["errors"] = itoa(int(n))
-	}
-	for _, k := range []string{"created", "updated"} {
-		if s, ok := row[k].(string); ok {
-			out[k] = shortTime(s)
-		}
-	}
-	return out
-}
-
 // zone is the time zone times show in: the person's. The server answers some in
 // UTC and some in its own zone.
 var zone = time.Local
@@ -239,11 +213,13 @@ func (p *Page) showButton(v core.Widget, id string, on bool) {
 const noSigning = "Signing needs you to sign in again at that moment, which this application cannot ask for yet."
 
 // openSignatures shows who signed the draft and who still has to.
-func (p *Page) openSignatures() {
-	if p.ref == "" {
+func (p *Page) openSignatures() { p.signaturesOf(p.ref) }
+
+func (p *Page) signaturesOf(ref files.Ref) {
+	if ref == "" {
 		return
 	}
-	p.review.signRef = p.ref
+	p.review.signRef = ref
 	p.find("wiki-sign-view").SetVisible(false)
 	p.label("wiki-sign-note", "Loading…")
 	p.dialog("wiki-sign-dialog").OpenIn(p)

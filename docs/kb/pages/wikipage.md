@@ -53,7 +53,7 @@ where the person is.
 | `ChatPanel`, or `OfferChat` once the host knows | the "Ask the wiki" drawer | no button |
 | `OwnChatButton` | the host has a button of its own for that drawer, which calls `ToggleChat` and shows by `ChatShown` | the page has one in its bar or menu |
 | `Routes` | an address for every page | no addresses |
-| `ServedView` | draws the plugin's own drafts and signatures screens | the page's own, with the same ids, columns and commands |
+| `ServedView` | draws the plugin's own screen of a draft's signatures | the page's own, with the same ids and commands |
 | `SigningProof` | has the person sign in again and answers the proof (`signin.Prove`) | Sign is off and says why |
 | `App` | the name under which a person's choices are kept (`app/userstore`) | "garnish" |
 | `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
@@ -78,15 +78,17 @@ person is bound.
 ## The plugin's pages
 
 Most of what shows beside the wiki's pages is served by omni's wiki plugin and drawn by
-[servedpage](servedpage.md): the problems and a page's history. What each shows and what
-can be done in it is the plugin's to say
+[servedpage](servedpage.md): the problems, a page's history, the dialogs of a
+draft (rename, assign, its changes) and the list of drafts. What each shows and what can
+be done in it is the plugin's to say
 ([omni's page](../../../../omni/docs/kb/plugins/wiki/wiki.md)); wikipage gives it a dialog
-and carries out its commands. The kinds, their parameters, the
+or the place of the pages, and carries out its commands. The kinds, their parameters, the
 commands and the slots are in the package's documentation (`wikipage/doc.go`).
 
 - **A server that does not have a page**, because the plugin is older or the role may not
   read its pages, is told of in the page's place: what is missing and who can help, Try
-  again, and Close, which leads back. The wiki's pages themselves need none of these.
+  again, and Close, which leads back. Opening the drafts again
+  asks again. The wiki's pages themselves need none of these.
 - `TestThePluginsPages` reads every kind from the omni beside garnish and fails for a
   widget, property, command or slot that wikipage does not have.
 
@@ -153,7 +155,6 @@ In a window narrower than `core.BreakpointSm` one part of the page shows at a ti
 (see [docpage](docpage.md)), and:
 
 - the dialogs take the width there is;
-- a row of the list of drafts says its errors in words, and its name is what opens it;
 - the choice of languages is a picture without a name, and beside Publish it is in the ⋮
   menu;
 - the state of the draft and the problems of the page are in a row below the bar;
@@ -214,15 +215,20 @@ co-editing channel in one place (`Page.useRef`), after the question about unsave
 text. After a publish or a discard the published pages show again and the
 draft's tabs are closed.
 
-"Drafts…" lists the open drafts in the place of the pages (`drafts_list.go`), with a row
-for each: its name, who made it and when, a chip with its errors, and what else stands
-between it and its publication. The name or the pencil opens a draft, at a page it changes:
-the one that was in front if it is one of them, else the first. Publish and Discard ask
-first and stay in the list. A publication that is refused leads to the page, whose bar has
-the reasons. The arrow opens the details in the row: when the draft last changed, its pages and its
-comments, or the plugin's own screen where the host draws those (without the name and the
-buttons, which the row has). The server checks the draft for them, so they are read when
-asked for. A row has the buttons its reader may use.
+"Drafts…" shows the open drafts in the place of the pages: the plugin's page `draft_list`,
+below a heading with New draft (`drafts_list.go`). There a
+draft is opened, at a page it changes: the one that was in front if it is one of them, else
+the first. Publish opens its dialog, Discard asks first, and both stay in the list. A
+publication that is refused leads to the page, whose bar has the reasons. Renaming keeps the
+draft's id, so every link to it still works; "Copy link" copies the address of the draft in
+the list, where the application has addresses.
+
+What the page shows of a file (`ChangedFile`, the text with what changed marked) and the
+comments on the draft (`DraftTalk`) are wikipage's, in the page's slots. In a comment "@"
+offers people; one that is picked is stored as `[@Name](user:<id>)`, as in a ticket.
+
+In a draft, "Changes on this page…" in the ⋮ menu shows the page in front in the same way,
+whole and with its unsaved text.
 
 The pages stay open behind the list, with their unsaved text: opening another draft asks
 about it, as anywhere, and the button beside the title leads back to them.
@@ -256,6 +262,11 @@ front as it stands, which is what the badge beside it counts: errors in unsaved
 text, or older ones that are published already and do not stop the draft. A page
 that is read again is checked again and keeps its count until then. A refused publish lists the pages at fault,
 and each opens. One refused for suggestions goes to the first of them.
+
+### What a draft changes
+
+"Changes in this draft…" lists the files the draft changes. A change can be undone there,
+and a deleted page brought back (`wiki.draft.revert`).
 
 ## Saving
 
@@ -369,7 +380,8 @@ text that is not saved, and when the server cannot make one.
 (`#/wiki/…`) through the application's router, and leaves every other address
 alone; while another page of the application is in front, the address stays that
 page's. The list of drafts is `#/?view=drafts` (`#/wiki/?view=drafts`): a "?" in the name
-of a page is escaped, so none can have that address. Without a prefix the wiki owns all of them. `#/wiki/<slug>` works either
+of a page is escaped, so none can have that address. `#/?view=drafts&draft=<id>` opens the list
+with the details of that draft. Without a prefix the wiki owns all of them. `#/wiki/<slug>` works either
 way. An address that leads nowhere says so, and offers to find or create a page.
 
 ## Signing

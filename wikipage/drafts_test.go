@@ -469,34 +469,35 @@ type servedStub struct {
 
 func (s *servedStub) SetRow(row map[string]any) { s.rows = append(s.rows, row) }
 
-// A host that can draw the plugin's screens gets their source and the commands;
-// a kind it refuses falls back to the page's own screen.
+// A host that can draw the plugin's screen with the signatures gets its source and the
+// commands; one that refuses it gets the page's own.
 func TestServedViews(t *testing.T) {
-	stub := &servedStub{BaseWidget: core.NewBaseWidget("served")}
-	var commands map[string]func()
-	r := open(t, setup{
-		srv: func(s *wikifake.Server) {
-			s.Views = []map[string]string{{"kind": "drafts", "source": "package views"}, {"kind": "signatures", "source": "bad"}}
-			s.Signs = signState(true)
-		},
-		opts: Options{ServedView: func(kind, source string, c map[string]func()) (ServedView, error) {
-			if source == "bad" {
-				return nil, http.ErrNotSupported
-			}
-			commands = c
-			return stub, nil
-		}}})
-	r.until("the drafts", func() bool { return r.p.draftsIn && r.p.active != "" })
-	r.menu("Drafts…")
-	r.inRow("d1", "wiki-draft-more")
-	r.until("the row", func() bool { return len(stub.rows) > 0 })
-	if stub.rows[0]["name"] != "My draft" || commands["draft.publish"] == nil || commands["draft.discard"] == nil {
-		t.Errorf("row %v, commands %v", stub.rows[0], commands)
+	for _, source := range []string{"package views", "bad"} {
+		stub := &servedStub{BaseWidget: core.NewBaseWidget("served")}
+		var commands map[string]func()
+		r := open(t, setup{
+			srv: func(s *wikifake.Server) {
+				s.Views = []map[string]string{{"kind": "signatures", "source": source}}
+				s.Signs = signState(true)
+			},
+			opts: Options{ServedView: func(kind, source string, c map[string]func()) (ServedView, error) {
+				if source == "bad" {
+					return nil, http.ErrNotSupported
+				}
+				commands = c
+				return stub, nil
+			}}})
+		r.draft("d1")
+		r.menu("Signatures…")
+		if source == "bad" {
+			r.until("the page's own screen", func() bool { return r.p.lookup("wiki-signatures-sign") != nil })
+			continue
+		}
+		r.until("the row", func() bool { return len(stub.rows) > 0 })
+		if stub.rows[0]["draft"] != "d1" || len(commands) == 0 {
+			t.Errorf("row %v, commands %v", stub.rows[0], commands)
+		}
 	}
-	r.press("wiki-drafts-back")
-	r.draft("d1")
-	r.menu("Signatures…")
-	r.until("the page's own screen", func() bool { return r.p.lookup("wiki-signatures-sign") != nil })
 }
 
 // Two lists are on their way and the older answer comes last: it changes nothing.

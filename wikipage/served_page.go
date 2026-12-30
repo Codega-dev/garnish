@@ -13,6 +13,7 @@ import (
 	_ "github.com/ricochet2200/glimmer/datetime" // the DateTimePicker of the plugin's pages
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
 )
@@ -141,8 +142,26 @@ func (p *Page) servedComparison() func(servedpage.Args) core.Widget {
 func (p *Page) servedSlots() map[string]func(servedpage.Args) core.Widget {
 	return map[string]func(servedpage.Args) core.Widget{
 		"comparison": p.servedComparison(),
+		"changed_file": func(a servedpage.Args) core.Widget {
+			c := wikifs.DraftChange{Path: rooted(a.Text("path")), Status: a.Text("status"), Version: a.Text("version"), OldVersion: a.Text("before")}
+			if a.Text("path") == "" {
+				return nil
+			}
+			f := newChangedFile(p)
+			f.show(files.Ref(a.Text("draft")), c, func() {})
+			return f
+		},
+		"discussion": func(a servedpage.Args) core.Widget {
+			if a.Text("draft") == "" {
+				return nil
+			}
+			return p.newDraftTalk(files.Ref(a.Text("draft")))
+		},
 	}
 }
+
+// rooted is a path of the plugin's as the wiki's files have it.
+func rooted(file string) string { return "/" + strings.TrimPrefix(file, "/") }
 
 // servedCommands are what a page of the plugin's can have the wiki do.
 func (p *Page) servedCommands() servedpage.Commands {
@@ -150,7 +169,40 @@ func (p *Page) servedCommands() servedpage.Commands {
 	version := func(a servedpage.Args) wikifs.Revision {
 		return wikifs.Revision{Version: a.Text("version"), Date: a.Text("date"), Message: a.Text("summary"), PDF: a.Text("name")}
 	}
+	draft := func(do func(files.Ref)) func(servedpage.Args) {
+		return func(a servedpage.Args) {
+			if ref := a.Text("draft"); ref != "" {
+				do(files.Ref(ref))
+			}
+		}
+	}
 	return servedpage.Commands{
+		"open_draft": draft(p.openListed),
+		"open_page": func(a servedpage.Args) {
+			ref, file := files.Ref(a.Text("draft")), a.Text("path")
+			if file == "" {
+				return
+			}
+			p.closeServed()
+			switch {
+			case a.Text("at") == "suggestion":
+				p.firstSuggestion(ref, rooted(file))
+			default:
+				p.opener(ref, rooted(file))()
+			}
+		},
+		"publish":    draft(p.publishDraft),
+		"discard":    draft(p.discard),
+		"rename":     draft(p.openRename),
+		"assign":     draft(p.openAssign),
+		"copy_link":  draft(p.copyDraftLink),
+		"signatures": draft(func(ref files.Ref) { p.closeServed(); p.signaturesOf(ref) }),
+		"undo_change": func(a servedpage.Args) {
+			if file := a.Text("path"); file != "" && a.Text("draft") != "" && p.access.Edit {
+				p.undoChange(files.Ref(a.Text("draft")), wikifs.DraftChange{Path: rooted(file), Status: a.Text("status")}, "“"+a.Text("title")+"”")
+			}
+		},
+		"new_draft":    func(servedpage.Args) { p.openEdit() },
 		"open_version": func(a servedpage.Args) { p.showVersion(of, version(a)) },
 		"save_pdf":     func(a servedpage.Args) { p.savePDFOf(of, version(a)) },
 		"restore": func(a servedpage.Args) {

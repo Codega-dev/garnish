@@ -65,6 +65,7 @@ func (p *Page) loadDrafts() {
 			}
 			p.checkDraft()
 		}
+		p.servedList.refresh(n)
 		p.syncDrafts()
 		p.sync()
 	})
@@ -120,8 +121,8 @@ func (p *Page) checkDraft() {
 // unsaved text. The page in front stays in front where that draft has it.
 func (p *Page) OpenDraft(ref files.Ref) {
 	if ref == p.ref {
-		if p.listing {
-			p.closeDrafts()
+		if p.pane != "" {
+			p.closePane()
 		}
 		p.sync()
 		return
@@ -304,7 +305,7 @@ func (p *Page) refusedPublish(ref files.Ref, r wikifs.PublishResult, err error) 
 			}
 			add(u.Path, text)
 		}
-		n.actions = append(n.actions, noticeAction{"Signatures…", p.openSignatures})
+		n.actions = append(n.actions, noticeAction{"Signatures…", func() { p.signaturesOf(ref) }})
 	case r.Status == wikifs.StatusUnresolved:
 		n.text = "The draft was not published. Accept or reject the suggested edits first: publishing would lose them."
 		if pages := suggestionsOn(r.Suggestions); len(pages) > 0 {

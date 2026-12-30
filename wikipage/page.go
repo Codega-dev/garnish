@@ -94,14 +94,15 @@ type Page struct {
 	reading   map[string]bool // pages asked for and not open yet
 	wanted    string          // the page last asked for
 	unroute   []func()
-	listing   bool          // the list of drafts is in the place of the pages
-	listed    *data.Strings // the drafts that have a row there
+	pane      string // the id of what is in the place of the pages: draftsID, "" for the pages
 
 	servedPage servedPage // the plugin's page in a dialog
+	servedList servedList // the plugin's list of drafts
 
 	ask     askState
 	creates string // the folder the New dialog creates in
 	review  reviewDialogs
+	aside   draftAside
 	chat    core.Widget
 	phone   phone
 
@@ -159,7 +160,6 @@ func New(opts Options) *Page {
 			p.modals = append(p.modals, d)
 		}
 	}
-	p.listDrafts()
 	p.bar = newDraftBar(p)
 	stamp(p.docs.Header(), p.bar)
 	p.docs.Header().SetVisible(true)
@@ -645,7 +645,11 @@ func (p *Page) openHome() {
 }
 
 // OpenHome goes to the wiki's front page, in the draft shown if there is one.
-func (p *Page) OpenHome() { p.OpenHref("/") }
+func (p *Page) OpenHome() {
+	p.start()
+	p.uncover()
+	p.openHrefFrom("", "/")
+}
 
 // openPath opens a page in a tab, at a heading when anchor names one.
 func (p *Page) openPath(pagePath, anchor string) {
@@ -820,10 +824,19 @@ func (p *Page) followLink(from string, target core.LinkTarget) {
 }
 
 // OpenHref opens the page an internal link names, written from the root: a
-// clean URL, a slug or a path, with a heading after "#".
+// clean URL, a slug or a path, with a heading after "#". Before that "?draft=<id>" names
+// the draft to open it in; it asks about unsaved text first.
 func (p *Page) OpenHref(href string) {
 	p.start()
 	p.uncover()
+	if pl := parsePlace(href, false); pl.ref != "" {
+		if p.draftRow(pl.ref) == nil {
+			p.created[pl.ref] = true // newer than the list, until that is read
+			p.loadDrafts()
+		}
+		p.follow(pl)
+		return
+	}
 	p.openHrefFrom("", href)
 }
 

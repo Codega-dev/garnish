@@ -184,20 +184,13 @@ var Scenes = map[string]func(*Stage){
 		s.until(func() bool { return s.p.review.signView != nil })
 		s.p.sendSignature("d1", "QA lead", nil)
 	},
-	"drafts": func(s *Stage) {
+	"compare": func(s *Stage) {
 		s.srv.With(func() {
-			s.srv.Pages["d1"]["about.md"] = sceneDoc("About us", "Changed.")
-			s.srv.Drafts["d1"].CreatorName = "Ada Moss"
-			s.srv.Drafts["d1"].Comments = "2026-12-21 09:12 Ada Moss: Please check the numbers on About us."
-			s.srv.Pages["d2"] = map[string]string{}
-			s.srv.Drafts["d2"] = &wikifake.Draft{Name: "Winter schedule", Creator: "bob@example.com", CreatorName: "Bob Hale", Errors: 1}
+			s.srv.Pages["d1"]["guides/setup.md"] = strings.Replace(s.srv.Pages["d1"]["guides/setup.md"], "about ten minutes", "less than five minutes", 1)
 		})
-		s.page("d1", "/about.md")
-		s.p.OpenDrafts()
-		s.until(func() bool { return s.p.draftsIn && s.p.listed.Len() == 2 })
-		row := core.FindByID(s.p, "wiki-draft-row").(*DraftRow)
-		row.toggle()
-		s.until(func() bool { return row.find("wiki-draft-own").Base().IsVisible() })
+		s.page("d1", "/guides/setup.md")
+		s.p.openChanges()
+		s.until(func() bool { return s.p.find("wiki-compare-box").IsVisible() })
 	},
 	"find": func(s *Stage) {
 		s.page("", "/about.md")

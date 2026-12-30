@@ -62,6 +62,7 @@ func TestRealWiki(t *testing.T) {
 		{"a stale save and its merge", (*story).merges},
 		{"comments and suggestions arrive live", (*story).review},
 		{"what a reader may not do", (*story).readerLimits},
+		{"looking after a draft in the list", (*story).listsDrafts},
 		{"publishing is refused, then done", (*story).publishes},
 		{"an earlier version comes back", (*story).restores},
 		{"a rename takes comments and links along", (*story).renames},

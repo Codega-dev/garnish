@@ -3,12 +3,16 @@ package wikipage
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
+	"example.com/garnish/app/servedpage"
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
+	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -207,4 +211,224 @@ func TestServedPages_TheHistoryOfThePageInFront(t *testing.T) {
 	if r.servedOpen() {
 		t.Error("the history is still open")
 	}
+}
+
+const draftsPage = `package views
+
+type DraftList struct{}
+
+func (draftList *DraftList) Build() {
+	listed_none := inputs.NewLabel("listed-none", "")
+	draftList.AddChild(listed_none)
+	listed_cards := inputs.NewContainer("listed-cards")
+	draftList.AddChild(listed_cards)
+	listed_card := inputs.NewContainer("listed-card")
+	listed_cards.AddChild(listed_card)
+	listed_name := inputs.NewButton("listed-name", "")
+	listed_card.AddChild(listed_name)
+	listed_discard := inputs.NewButton("listed-discard", "")
+	listed_card.AddChild(listed_discard)
+	listed_talk := inputs.NewContainer("listed-talk")
+	listed_card.AddChild(listed_talk)
+	listed_change := inputs.NewContainer("listed-change")
+	listed_card.AddChild(listed_change)
+}
+
+const DraftListBindings = ` + "`" + `{
+  "Lists": [{"Target": "listed-cards", "Card": "listed-card", "Handler": "wiki.drafts.list", "On": ["wiki.draft.changed"],
+    "Args": [{"Name": "rows", "Value": true}, {"Name": "wanted", "Param": "draft"}]}],
+  "Records": [{"List": "listed-cards", "Fields": [{"Target": "listed-none", "Column": "title"}]},
+    {"List": "listed-cards", "Selected": true, "Fields": [{"Target": "listed-name", "Column": "label"}]}],
+  "Slots": [{"Target": "listed-talk", "Name": "discussion", "Args": [{"Name": "draft", "FromKey": true}]},
+    {"Target": "listed-change", "Name": "changed_file", "Args": [{"Name": "draft", "FromKey": true}, {"Name": "path", "Column": "path"}, {"Name": "status", "Value": "A"}]}],
+  "Wires": [{"SenderID": "listed-name", "Signal": "Clicked", "Command": "open_page", "Args": [{"Name": "draft", "FromKey": true}, {"Name": "path", "Column": "path"}]},
+    {"SenderID": "listed-discard", "Signal": "Clicked", "Command": "discard", "Args": [{"Name": "draft", "FromKey": true}]}]}` + "`" + `
+`
+
+// The list of drafts is the plugin's page: the address, the heading and what is done to a
+// draft are the wiki's.
+func TestServedPages_TheListOfDrafts(t *testing.T) {
+	for _, channel := range []string{"wiki.draft.changed", "wiki.changed"} { // a plugin tells of drafts on either
+		t.Run(channel, func(t *testing.T) {
+			listOfDrafts(t, strings.Replace(draftsPage, "wiki.draft.changed", channel, 1))
+		})
+	}
+}
+
+func listOfDrafts(t *testing.T, page string) {
+	var mu sync.Mutex
+	var wanted []any
+	s := setup{
+		srv: func(s *wikifake.Server) {
+			s.Views = []map[string]string{{"kind": "draft_list", "source": page}}
+			s.Answer = func(op string, req map[string]any) (int, any, bool) {
+				switch {
+				case op == "drafts.list" && req["rows"] == true:
+					mu.Lock()
+					defer mu.Unlock()
+					wanted = append(wanted, req["wanted"])
+					return http.StatusOK, map[string]any{"title": fmt.Sprint("asked ", len(wanted)), "rows": []any{
+						map[string]any{"key": "d1", "label": "Spring", "record": map[string]any{"path": "about.md"}}}}, true
+				case op == "draft.comments":
+					return http.StatusOK, map[string]any{"comments": []any{map[string]any{"author_name": "Ada", "text": "Well done"}}}, true
+				}
+				return 0, nil, false
+			}
+		},
+	}
+	r := open(t, s)
+	r.showing("/_index.md")
+	r.p.OpenDrafts()
+	view := func() *servedpage.View { return r.p.servedList.view }
+	name := func() *inputs.Button {
+		if view() == nil {
+			return nil
+		}
+		b, _ := core.FindByID(view(), "listed-name").(*inputs.Button)
+		return b
+	}
+	r.until("the card", func() bool { return name() != nil && name().Text == "Spring" })
+	if r.p.find("wiki-drafts-state").IsVisible() || !r.p.find("wiki-drafts-served").IsVisible() {
+		t.Error("the state shows beside the list")
+	}
+	r.until("the discussion", func() bool { return len(r.p.servedList.talks) == 1 && len(r.p.servedList.talks[0].shown) == 1 })
+	if core.FindByID(view(), "wiki-changed-file") == nil {
+		t.Error("no change is drawn")
+	}
+	first := view()
+	r.p.soonDrafts()
+	r.until("the drafts after a change", func() bool { return core.FindByID(view(), "listed-none").(*inputs.Label).Text == "asked 2" })
+	if view() != first {
+		t.Error("the page was read again")
+	}
+	r.p.follow(place{drafts: true, ref: "d1"})
+	r.until("the draft of an address", func() bool { mu.Lock(); defer mu.Unlock(); return slices.Contains(wanted, any("d1")) })
+	r.until("its page", func() bool { return view() != first && name() != nil && name().Text == "Spring" })
+	name().TriggerClick()
+	r.showing("/about.md")
+	if r.p.DraftsShown() || r.p.ref != "d1" {
+		t.Errorf("shown %v, in %q", r.p.DraftsShown(), r.p.ref)
+	}
+}
+
+const draftChangesPage = `package views
+
+type DraftChanges struct{}
+
+func (draftChanges *DraftChanges) Build() {
+	differ_list := inputs.NewTree("differ-list")
+	draftChanges.AddChild(differ_list)
+	differ_undo := inputs.NewButton("differ-undo", "Go")
+	draftChanges.AddChild(differ_undo)
+}
+
+const DraftChangesBindings = ` + "`" + `{
+  "Lists": [{"Target": "differ-list", "Handler": "wiki.draft.details", "On": ["wiki.draft.changed"], "Args": [{"Name": "draft", "Param": "draft"}, {"Name": "front", "Param": "path"}]}],
+  "Wires": [{"SenderID": "differ-undo", "Signal": "Clicked", "Command": "undo_change", "Args": [{"Name": "draft", "Param": "draft"}, {"Name": "path", "Param": "path"}, {"Name": "status", "Value": "M"}, {"Name": "title", "Value": "About us"}]}]}` + "`" + `
+`
+
+const renameDraftPage = `package views
+
+type RenameDraft struct{}
+
+func (renameDraft *RenameDraft) Build() {
+	named_name := inputs.NewTextInput("named-name")
+	renameDraft.AddChild(named_name)
+	named_ok := inputs.NewButton("named-ok", "Go")
+	renameDraft.AddChild(named_ok)
+}
+
+const RenameDraftBindings = ` + "`" + `{
+  "Records": [{"Target": "renameDraft-root", "Fields": [{"Target": "named-name", "Column": "name", "Property": "Text", "Once": true}]}],
+  "Wires": [{"SenderID": "named-ok", "Signal": "Clicked", "Command": "wiki.draft.rename", "Args": [{"Name": "draft", "Param": "draft"}, {"Name": "name", "Widget": "named-name"}], "Then": [{"Command": "close"}]}]}` + "`" + `
+`
+
+const assignDraftPage = `package views
+
+type AssignDraft struct{}
+
+func (assignDraft *AssignDraft) Build() {
+	given_ben := inputs.NewButton("given-ben", "Go")
+	assignDraft.AddChild(given_ben)
+}
+
+const AssignDraftBindings = ` + "`" + `{
+  "Title": "{title}",
+  "Wires": [{"SenderID": "given-ben", "Signal": "Clicked", "Command": "wiki.draft.assign", "Args": [{"Name": "draft", "Param": "draft"}, {"Name": "assignee", "Value": "ben@example.com"}], "Then": [{"Command": "close"}]}]}` + "`" + `
+`
+
+func servedKind(kind, source string, more ...func(*wikifake.Server)) setup {
+	return setup{
+		srv: func(s *wikifake.Server) {
+			bigDraft(s)
+			s.Views = []map[string]string{{"kind": kind, "source": source}}
+			for _, fn := range more {
+				fn(s)
+			}
+		},
+	}
+}
+
+// The plugin's page lists what a draft changes, is told of the page in front, and reads
+// the list again after the host has taken a change back, which it asks about first.
+func TestServedPages_WhatADraftChanges(t *testing.T) {
+	r := open(t, servedKind("draft_changes", draftChangesPage, func(s *wikifake.Server) { s.Pages["d1"]["about.md"] = doc("About us", "Other words.") }))
+	r.draft("d1")
+	r.page("/about.md")
+	r.menu("Changes in this draft…")
+	r.until("the page", r.servedOpen)
+	r.until("its list", func() bool { return len(r.srv.Requests("draft.details")) > 0 })
+	if got := r.last("draft.details"); got["draft"] != "d1" || got["front"] != "about.md" {
+		t.Errorf("asked %v", got)
+	}
+	r.press("differ-undo")
+	contains(t, "the question", r.text("wiki-ask-body"), "as it is published")
+	asked := len(r.srv.Requests("draft.details"))
+	r.press("wiki-ask-ok")
+	r.until("the published text", func() bool {
+		now, _ := r.srv.Page("d1", "about.md")
+		was, _ := r.srv.Page("", "about.md")
+		return now == was
+	})
+	r.until("the list again", func() bool { return len(r.srv.Requests("draft.details")) > asked })
+	if !r.servedOpen() {
+		t.Error("the page closed")
+	}
+}
+
+func TestServedPages_RenamingADraft(t *testing.T) {
+	r := open(t, servedKind("rename_draft", renameDraftPage, twoDrafts))
+	r.draft("d1")
+	r.menu("Rename this draft…")
+	r.until("the page", r.servedOpen)
+	in := core.FindByID(r.p.servedPage.view, "named-name").(*inputs.TextInput)
+	if in.Text() != "My draft" || dispatch.Focused() != core.Widget(in) {
+		t.Errorf("starts from %q, the keyboard is with %v", in.Text(), dispatch.Focused())
+	}
+	in.SetText("Second")
+	r.press("named-ok")
+	r.until("the refusal", func() bool { return strings.Contains(r.note("wiki-served:").Text, "another draft is called") })
+	if !r.servedOpen() {
+		t.Fatal("a refused name closes the page")
+	}
+	in.SetText("Better name")
+	r.press("named-ok")
+	r.until("the new name", func() bool { return r.p.draftName("d1") == "Better name" && !r.servedOpen() })
+	r.menu("Rename this draft…")
+	r.until("the page again", r.servedOpen)
+	if in := core.FindByID(r.p.servedPage.view, "named-name").(*inputs.TextInput); in.Text() != "Better name" {
+		t.Errorf("then it starts from %q", in.Text())
+	}
+}
+
+func TestServedPages_AssigningADraft(t *testing.T) {
+	r := open(t, servedKind("assign_draft", assignDraftPage))
+	r.draft("d1")
+	r.menu("Assign this draft…")
+	r.until("the page", r.servedOpen)
+	if got := r.p.dialog("wiki-served-dialog").Title; got != "Assign “My draft”" {
+		t.Errorf("called %q", got)
+	}
+	r.press("given-ben")
+	r.until("the assignee", func() bool { return r.p.draftRow("d1").AssigneeName == "Ben Moss" && !r.servedOpen() })
 }

@@ -39,12 +39,17 @@ func escapeSegment(s string) string { return url.PathEscape(s) }
 
 // address formats the address of a page of ref.
 func address(prefix string, ref files.Ref, pagePath, anchor string) string {
+	return addressOf(prefix, ref, wikifs.CleanURL(wikifs.Slug(pagePath)), anchor)
+}
+
+// addressOf is address for a page by its clean URL.
+func addressOf(prefix string, ref files.Ref, link, anchor string) string {
 	var b strings.Builder
 	b.WriteString("#")
 	if prefix != "" {
 		b.WriteString("/" + escapeSegment(prefix))
 	}
-	for i, seg := range strings.Split(wikifs.CleanURL(wikifs.Slug(pagePath)), "/") {
+	for i, seg := range strings.Split(link, "/") {
 		if i > 0 {
 			b.WriteString("/")
 		}
@@ -91,7 +96,7 @@ func (p *Page) Address(pagePath, anchor string) string {
 	if p.opts.Routes == nil {
 		return ""
 	}
-	return address(p.opts.Routes.Prefix, p.ref, pagePath, anchor)
+	return addressOf(p.opts.Routes.Prefix, p.ref, p.wiki.PageURL(p.ref, pagePath), anchor)
 }
 
 // draftsQuery is what the address of the list of drafts asks for.
@@ -172,7 +177,7 @@ func (p *Page) routeAtStart() bool {
 // addressChanged gives the page in front its address, unless the address
 // already stands for it.
 func (p *Page) addressChanged(pagePath, anchor string) {
-	if p.nav == nil || pagePath == "" || p.following || p.listing || p.atPath == pagePath && p.atAnchor == anchor && !p.newRef {
+	if p.nav == nil || pagePath == "" || p.following || p.pane != "" || p.atPath == pagePath && p.atAnchor == anchor && !p.newRef {
 		return
 	}
 	p.newRef = false
@@ -195,6 +200,7 @@ func (p *Page) give(address string) {
 func (p *Page) follow(pl place) {
 	if pl.drafts {
 		p.leavePage()
+		p.aside.wanted = pl.ref // "&draft=<id>": that draft's details are open
 		p.showDrafts(true)
 		p.loadDrafts()
 		return
@@ -207,15 +213,7 @@ func (p *Page) follow(pl place) {
 			p.newRef = false
 			p.checkDraft()
 			p.followHere(pl)
-		}, func() {
-			// They stayed, so the address goes back to where they are.
-			if p.listing {
-				p.give(p.draftsAddress())
-				return
-			}
-			p.newRef = true
-			p.addressChanged(p.active, "")
-		})
+		}, p.stayed)
 		return
 	}
 	p.showDrafts(false)
@@ -223,13 +221,25 @@ func (p *Page) follow(pl place) {
 	p.followHere(pl)
 }
 
+// stayed gives the address back to where somebody is who was led elsewhere and stayed.
+func (p *Page) stayed() {
+	if p.pane != "" {
+		p.give(p.draftsAddress())
+		return
+	}
+	p.newRef = true
+	p.addressChanged(p.active, "")
+}
+
 // here is the page and heading that the current address stands for.
-func (p *Page) here() place { return place{ref: p.ref, href: p.atPath, anchor: p.atAnchor} }
+func (p *Page) here() place {
+	return place{ref: p.ref, href: p.atPath, anchor: p.atAnchor}
+}
 
 // leavePage remembers how far down the page in front is, for the way back to it.
 func (p *Page) leavePage() {
-	if ed := p.docs.EditorAt(p.active); ed != nil && p.atPath == p.active {
-		p.left[p.here()] = ed.ScrollOffset()
+	if p.docs.EditorAt(p.active) != nil && p.atPath == p.active {
+		p.left[p.here()] = p.docs.ScrollOffset(p.active)
 	}
 }
 

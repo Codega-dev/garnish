@@ -337,10 +337,17 @@ func (p *Page) menuItems() []menus.MenuItem {
 	}
 	if p.ref != "" {
 		items = append(items, menus.MenuItem{Label: "Signatures…", OnClick: p.openSignatures})
+		if p.docs.EditorAt(p.active) != nil && strings.HasSuffix(p.active, ".md") {
+			items = append(items, menus.MenuItem{Label: "Changes on this page…", OnClick: p.openChanges})
+		}
 	}
 	if p.access.Edit {
 		items = append(items, sep, menus.MenuItem{Label: "New draft…", OnClick: p.openEdit})
+		if p.draftRow(p.ref) != nil {
+			items = append(items, menus.MenuItem{Label: "Changes in this draft…", OnClick: func() { p.openDraftChanges(p.ref) }})
+		}
 		if p.ref != "" {
+			items = append(items, p.draftItems()...)
 			items = append(items, menus.MenuItem{Label: "Discard this draft…", OnClick: func() { p.discard(p.ref) }})
 		}
 	}

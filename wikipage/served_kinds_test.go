@@ -11,7 +11,8 @@ import (
 )
 
 // pluginPages are the kinds of the plugin's pages that the Page shows.
-var pluginPages = []string{"problems", "page_history"}
+var pluginPages = []string{"problems", "page_history", "draft_list",
+	"draft_changes", "rename_draft", "assign_draft"}
 
 // pluginPage is the source of a page of omni's wiki plugin.
 func pluginPage(t testing.TB, kind string) string {
@@ -50,14 +51,32 @@ func TestThePluginsPages(t *testing.T) {
 func TestServedPages_NoneOfThem(t *testing.T) {
 	r := open(t, setup{})
 	r.showing("/_index.md")
+	r.until("the drafts", func() bool { return r.p.draftsIn && r.p.accessIn })
 	for kind, show := range map[string]func(){
 		"problems": r.p.OpenProblems, "page_history": r.p.openHistory,
+		"rename_draft": func() { r.p.openRename("d1") }, "assign_draft": func() { r.p.openAssign("d1") },
+		"draft_changes": func() { r.p.openServed("draft_changes") },
 	} {
 		show()
 		r.until(kind+", which is not there", func() bool { return r.servedOpen() && r.p.servedPage.view != nil && r.p.servedPage.view.Missing() })
 		r.press("served-missing-close")
 		if r.servedOpen() {
 			t.Errorf("%s does not close", kind)
+		}
+	}
+	for kind, pane := range map[string]struct {
+		show func()
+		view func() *servedpage.View
+	}{
+		"draft_list": {r.p.OpenDrafts, func() *servedpage.View { return r.p.servedList.view }},
+	} {
+		pane.show()
+		r.until(kind+", which is not there", func() bool { v := pane.view(); return v != nil && v.Missing() })
+		r.frame()
+		b := core.FindByID(pane.view(), "served-missing-close").Bounds()
+		r.clickAt(b.X+b.W/2, b.Y+b.H/2)
+		if r.p.pane != "" || !r.p.docs.IsVisible() {
+			t.Errorf("%s does not lead back to the pages", kind)
 		}
 	}
 }

@@ -26,8 +26,10 @@ func (p *Page) Layout(r render.Rect) {
 		p.arrange(r.W, float64(r.W) < float64(core.BreakpointSm)*render.UIScale())
 	}
 	p.BaseWidget.Layout(r)
-	if p.listing {
-		p.docs.Layout(r) // the bar and the host go by whether it is narrow
+	if p.pane != "" {
+		// The bar and the host go by whether it is narrow. Laying it out here, after it was
+		// laid out without room, would have a long document wrapped again in every frame.
+		p.docs.ArrangeFor(r.W)
 	}
 }
 
@@ -61,8 +63,10 @@ func (p *Page) arrange(w int, narrow bool) {
 	}
 	if covered := narrow && sheet.Open; covered != ph.covered {
 		ph.covered = covered
-		p.docs.SetVisible(!covered && !p.listing)
-		p.find("wiki-drafts").SetVisible(!covered && p.listing)
+		p.docs.SetVisible(!covered && p.pane == "")
+		if p.pane != "" {
+			p.find(p.pane).SetVisible(!covered)
+		}
 	}
 }
 
@@ -75,21 +79,21 @@ func (p *Page) setDialogWidth(d *dialogs.Dialog, w dialogs.DialogMaxWidth) {
 	d.MaxWidthVariant = w
 }
 
-// uncover takes away what is in the place of the page, a chat on a phone or the list of
-// drafts, for what is about to show there.
+// uncover takes away what is in the place of the page, a chat on a phone or what
+// Page.pane names, for what is about to show there.
 func (p *Page) uncover() {
 	if p.phone.covered {
 		p.toggleChat()
 	}
-	if p.listing {
-		p.showDrafts(false)
-		p.newRef = true // the address was the list's
+	if p.pane != "" {
+		p.showPane("")
+		p.newRef = true // the address was its own
 	}
 }
 
 // uncoverBar shows the page behind the list of drafts, for a message in its bar.
 func (p *Page) uncoverBar() {
-	if p.listing {
-		p.closeDrafts()
+	if p.pane != "" {
+		p.closePane()
 	}
 }

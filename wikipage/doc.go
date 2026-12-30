@@ -15,10 +15,17 @@
 // is about, and the commands and slots below. A page that the server does not have, or that
 // cannot be shown, says so in its place (servedpage.Open).
 //
-// In a dialog show "problems" and "page_history". Each
+// In a dialog show "problems", "page_history", "draft_changes",
+// "rename_draft" ("name") and "assign_draft" ("title", and "assigned", an address). Each
 // has the parameters "draft", "" for the published pages, and, where it is about the page
 // in front, "path" and "title". The parameters are also the row of the records without a
 // list. A page in a dialog hears wiki.changed and wiki.draft.changed.
+//
+// In the place of the pages show:
+//
+//   - "draft_list", below the heading of the drafts. Its
+//     "draft" is the one that an address asks for, and it hears wiki.changed and
+//     wiki.draft.changed after any change to the drafts or to what is published.
 //
 // The commands are
 //
@@ -27,12 +34,21 @@
 //	save_pdf      a PDF that the archive has of the page in front: name
 //	restore       a version of the page in front into the draft shown, or a new one:
 //	              version, date
+//	open_draft    a draft, at a page it changes: draft
+//	open_page     a page of a draft: draft, path, and at, "suggestion" for its first one
+//	publish, discard, rename, assign, copy_link, signatures
+//	              what the page has for a draft: draft
+//	undo_change   takes back what a draft changes in a file, after asking: draft, path,
+//	              status, title
+//	new_draft
 //	close, message
 //
 // and the slots
 //
 //	comparison    what changed in the page in front from before to version, or lines
 //	              where that does not show
+//	changed_file  what a draft changes in a file: draft, path, status, version, before
+//	discussion    the comments on a draft: draft
 //
 // **invariant:** wikipage reaches no designer package; the closure test in
 // conformance holds this.
