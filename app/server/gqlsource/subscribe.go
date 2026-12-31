@@ -69,10 +69,33 @@ func untilCollected[T any](ctx context.Context, owner *T) (context.Context, cont
 
 // publishReload is the onNext callback Watch installs: each backend event
 // becomes a coarse ChangeReload delivered on the UI goroutine via Poll.
+//
+// **invariant:** backend events never start a second page request beside one
+// that is running. Events that arrive during a request share one reload, queued
+// when it ends: its answer may be older than they are, and one more fetch
+// covers them all. Without this, twenty rows changed one by one run twenty
+// equal queries at once, which slow each other down until they spend the
+// user's whole query budget and every page answers 429.
 func (s *Source) publishReload() {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fetching > 0 {
+		s.reloadHeld = true
+		return
+	}
+	s.queueReloadLocked()
+}
+
+// queueReloadLocked queues one ChangeReload for Poll, unless one is already
+// waiting there. Callers hold s.mu.
+func (s *Source) queueReloadLocked() {
+	s.reloadHeld = false
 	s.nextOff = 0
 	s.exhausted = false
+	for _, p := range s.pending {
+		if p.change != nil && p.change.Kind == inputs.ChangeReload {
+			return
+		}
+	}
 	s.pending = append(s.pending, pendingResult{change: &inputs.Change{Kind: inputs.ChangeReload}})
-	s.mu.Unlock()
 }

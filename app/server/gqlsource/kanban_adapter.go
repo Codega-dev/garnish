@@ -2,6 +2,7 @@ package gqlsource
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -79,7 +80,9 @@ type KanbanAdapter struct {
 	walkAgain bool
 
 	// loaded marks that a walk that started while the wrapped source was
-	// awake has ended, with rows or with an error. Until then Page keeps
+	// awake has ended, with rows or with an error. A rate-limit refusal does
+	// not count: the source reloads by itself when the wait is over, so the
+	// board is still loading, not empty. Until then Page keeps
 	// requests instead of answering them (see Page); firstLoadErr is that
 	// walk's error, and pending holds the kept requests in request order.
 	loaded       bool
@@ -670,7 +673,8 @@ func (a *KanbanAdapter) startWalk() {
 	counts := a.srcAwake()
 	data.FetchAll(a.src, "", func(rows []data.Row, err error) {
 		a.mu.Lock()
-		if counts && !a.loaded {
+		var refused RateLimitedError
+		if counts && !a.loaded && !errors.As(err, &refused) {
 			a.loaded = true
 			a.firstLoadErr = err
 		}

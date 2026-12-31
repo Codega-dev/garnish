@@ -152,14 +152,19 @@ type Source struct {
 	exhausted    bool            // last page returned fewer rows than requested — no more
 	pending      []pendingResult // queued results for Poll; written by goroutines, drained on UI goroutine
 	changes      core.Publisher[inputs.Change]
+	fetching     int  // page requests on the network now
+	reloadHeld   bool // a backend event came while fetching; one reload follows (publishReload)
 
 	// Rate-limit parking: after a 429 the source answers Page from
 	// memory until limitedUntil instead of hitting the network, so a
 	// subscription-driven reload storm degrades to quiet errors rather
 	// than holding the server's budget at zero. limitStreak counts
 	// consecutive limits for the fallback backoff.
+	// retryDue asks Poll for one reload when the park ends: nothing else
+	// would ask again, so a refused page would stay empty for good.
 	limitedUntil time.Time
 	limitStreak  int
+	retryDue     bool
 }
 
 // maxRateLimitBackoff caps the fallback park when the server sends no
@@ -175,6 +180,10 @@ var _ inputs.Poller = (*Source)(nil)
 // this automatically). Implements inputs.Poller.
 func (s *Source) Poll() {
 	s.mu.Lock()
+	if s.retryDue && !time.Now().Before(s.limitedUntil) {
+		s.retryDue = false
+		s.queueReloadLocked()
+	}
 	// Hand the queue off whole: a result queued while these are delivered
 	// starts a fresh slice. Reusing the backing array (pending[:0]) let it
 	// overwrite a result not yet delivered.
@@ -906,7 +915,11 @@ func (s *Source) Page(parent inputs.RowKey, offset, limit int, done func(inputs.
 		lim = s.pageSize
 	}
 
+	s.mu.Lock()
+	s.fetching++
+	s.mu.Unlock()
 	go func() {
+		defer s.fetchEnded()
 		// The probe is a network round-trip: it runs here, off the
 		// caller's goroutine.
 		if s.accessKnown() {
@@ -949,10 +962,21 @@ func (s *Source) Page(parent inputs.RowKey, offset, limit int, done func(inputs.
 	}()
 }
 
+// fetchEnded notes that a page request is over. The last one to end queues the
+// reload that backend events asked for meanwhile, after its own result.
+func (s *Source) fetchEnded() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fetching--
+	if s.fetching == 0 && s.reloadHeld {
+		s.queueReloadLocked()
+	}
+}
+
 // noteRateLimited parks fetching after a 429: it honors the server's
 // Retry-After when present, else backs off 5s doubling per consecutive
 // limit up to maxRateLimitBackoff. Any successful fetch resets the
-// streak (see Page).
+// streak (see Page). Poll reloads once when the wait is over.
 func (s *Source) noteRateLimited(retryAfter time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -965,6 +989,7 @@ func (s *Source) noteRateLimited(retryAfter time.Duration) {
 	}
 	s.limitStreak++
 	s.limitedUntil = time.Now().Add(wait)
+	s.retryDue = true
 }
 
 // enqueue adds a pending done-callback under the lock. Safe to call from
