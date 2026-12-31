@@ -642,6 +642,7 @@ func typeRouteWhen(t *testing.T, ed *inputs.RuleEditor, field, value string) {
 	if ed == nil {
 		t.Fatal("row has no when-editor")
 	}
+	ed.Layout(render.Rect{W: 320, H: 400}) // a frame places the row, which builds the editor's fields
 	if field != "" {
 		f := findDescendant[*inputs.ComboBox](ed, "-field-")
 		if f == nil {
