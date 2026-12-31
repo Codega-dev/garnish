@@ -29,14 +29,16 @@ func (s *story) listsDrafts() {
 		return ""
 	}
 	eli.until("the draft's changes", func() bool { return strings.Contains(shown(), " · /guides/") })
-	eli.row(eli.widget("wiki-listed-files").(*inputs.Tree), "Setup")
+	eli.until("the page with suggestions", func() bool {
+		return slices.ContainsFunc(eli.rows("wiki-listed-todo"), func(row string) bool { return strings.Contains(row, "suggestions to settle") })
+	})
+	files := eli.widget("wiki-listed-files").(*inputs.Tree)
+	eli.still(files) // what is to do comes by itself, and moves the files down
+	eli.row(files, "Setup")
 	eli.until("what changed on the page", func() bool {
 		return strings.HasPrefix(shown(), "Changed · /guides/setup.md") && strings.Contains(shown(), " change")
 	})
 	eli.shot("5-draft-changes")
-	eli.until("the page with suggestions", func() bool {
-		return slices.ContainsFunc(eli.rows("wiki-listed-todo"), func(row string) bool { return strings.Contains(row, "suggestions to settle") })
-	})
 
 	var who []inputs.MentionCandidate
 	eli.p.mentions("emma", func(c []inputs.MentionCandidate) { who = c })

@@ -290,6 +290,19 @@ func (r *rig) clickAt(x, y int) {
 	r.frame()
 }
 
+// still waits until w has its place and keeps it for a few frames.
+func (r *rig) still(w core.Widget) {
+	r.Helper()
+	was, same := w.Bounds(), 0
+	r.until(w.ID()+" to stay where it is", func() bool {
+		b := w.Bounds()
+		if same++; b != was || b.W == 0 || b.H == 0 {
+			was, same = b, 0
+		}
+		return same >= 5
+	})
+}
+
 // row clicks the row of a tree that says label.
 func (r *rig) row(tree *inputs.Tree, label string) {
 	r.Helper()
