@@ -215,6 +215,16 @@ func startupMarkerName(root string) string {
 	return strings.TrimSpace(m.Name)
 }
 
+// projectName is what a person is shown for the project in dir: its
+// garnish.json name, else the folder's. In the browser the folder is a
+// generated id, so a folder name alone must not be shown.
+func projectName(dir string) string {
+	if name := startupMarkerName(dir); name != "" {
+		return name
+	}
+	return filepath.Base(dir)
+}
+
 // startupDisplayNames renders roots as `name (dir)` for error hints.
 func startupDisplayNames(roots []string) string {
 	names := make([]string, 0, len(roots))
