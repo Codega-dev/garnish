@@ -334,17 +334,19 @@ func (p *Page) syncRepoTabs() {
 	}
 }
 
-// draftsRepoPicked shows the drafts of another repository, in the place of these.
+// draftsRepoPicked shows the drafts of another repository, in the place of these. Until it
+// does, if it does, the tabs say which one is open still.
 func (p *Page) draftsRepoPicked(i int) {
 	if p.repos.syncing || i < 0 || i >= len(p.repos.list) || p.repos.list[i].Name == p.repos.name {
 		return
 	}
 	name := p.repos.list[i].Name
+	p.syncRepoTabs()
 	p.guard(func() {
 		p.changeRepo(name)
 		p.give(p.draftsAddress())
 		p.countDrafts()
-	}, p.syncRepos)
+	}, nil)
 }
 
 // countDrafts counts the drafts of the repositories that are not shown, for the tabs.

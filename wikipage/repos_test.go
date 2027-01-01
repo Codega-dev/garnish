@@ -353,6 +353,44 @@ func TestChangingTheRepositoryAsks(t *testing.T) {
 	}
 }
 
+// When the save before the change fails the repository stays, and the picker names it.
+func TestTheRepositoryStaysWhenTheSaveFails(t *testing.T) {
+	r := open(t, setup{srv: yard()})
+	r.draft("d1")
+	r.typeText("mine ")
+	r.refuse("save_many", http.StatusBadGateway, "", "the server is busy")
+	r.pickOption(r.p.repos.picker.pick, "The yard")
+	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
+	r.press("wiki-ask-ok")
+	r.until("the failure", func() bool { return strings.Contains(r.notice(), "Not saved") })
+	if got := r.p.repos.picker.pick.Value(); r.p.Repo() != "" || got != firstRepoPick {
+		t.Errorf("in %q, picked %q", r.p.Repo(), got)
+	}
+}
+
+// So do the tabs above the drafts, where the other one can be asked for again.
+func TestTheTabStaysWhenTheSaveFails(t *testing.T) {
+	r := open(t, setup{srv: yard()})
+	r.draft("d1")
+	r.typeText("mine ")
+	r.refuse("save_many", http.StatusBadGateway, "", "the server is busy")
+	r.p.OpenDrafts()
+	r.until("the tabs", func() bool { return len(r.tabs()) == 2 })
+	tabs := r.widget("wiki-drafts-repos").(*inputs.TabView)
+	for range 2 {
+		r.still(tabs)
+		b := tabs.HeaderButton(1).Bounds()
+		r.clickAt(b.X+b.W/2, b.Y+b.H/2)
+		r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
+		saves := len(r.srv.Requests("save_many"))
+		r.press("wiki-ask-ok")
+		r.until("the failure", func() bool { return len(r.srv.Requests("save_many")) > saves && len(r.p.saving) == 0 })
+		if r.p.Repo() != "" || tabs.Active() != 0 {
+			t.Errorf("in %q, the tabs say %q", r.p.Repo(), r.tabs())
+		}
+	}
+}
+
 // A question about a draft goes away with its repository, also when the other one has a
 // draft of the same name.
 func TestAQuestionGoesWithItsRepository(t *testing.T) {

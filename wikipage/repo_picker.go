@@ -21,4 +21,10 @@ func newRepoPicker(p *Page) *RepoPicker {
 	return r
 }
 
-func (r *RepoPicker) picked() { r.page.OpenRepo(pickedRepo(r.pick)) }
+// picked opens the repository that is chosen. Until it does, if it does, the choice says
+// which one is open still.
+func (r *RepoPicker) picked() {
+	name := pickedRepo(r.pick)
+	r.page.offerRepos(r.pick)
+	r.page.OpenRepo(name)
+}
