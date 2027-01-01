@@ -36,11 +36,11 @@ type link struct {
 	Headers []struct{ Name, Value string } `json:"headers"`
 }
 
-// useLink sends body to l, or reads it when l has no method.
+// useLink sends body to l with client, or reads it when l has no method.
 //
 // **On an answer other than 2xx, or a failed connection:** an error that says why
 // and not where.
-func (w *WikiFS) useLink(ctx context.Context, l link, body []byte) (*http.Response, error) {
+func (w *WikiFS) useLink(ctx context.Context, client *http.Client, l link, body []byte) (*http.Response, error) {
 	method := l.Method
 	if method == "" {
 		method = http.MethodGet
@@ -53,7 +53,7 @@ func (w *WikiFS) useLink(ctx context.Context, l link, body []byte) (*http.Respon
 		req.Header.Set(h.Name, h.Value)
 	}
 	withoutCredentials(req)
-	resp, err := w.http.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		var at *url.Error
 		if errors.As(err, &at) {
@@ -68,9 +68,14 @@ func (w *WikiFS) useLink(ctx context.Context, l link, body []byte) (*http.Respon
 	return resp, nil
 }
 
-// readLink reads what is behind a link, limit bytes at most.
+// readLink reads what is behind a link, limit bytes at most. What may be larger than an
+// image gets more time: the client's covers the whole of the transfer.
 func (w *WikiFS) readLink(ctx context.Context, at string, limit int64) ([]byte, error) {
-	resp, err := w.useLink(ctx, link{URL: at}, nil)
+	client := w.http
+	if limit > maxImageBytes {
+		client = w.patient
+	}
+	resp, err := w.useLink(ctx, client, link{URL: at}, nil)
 	if err != nil {
 		return nil, fmt.Errorf("wiki file: %w", err)
 	}
@@ -180,7 +185,7 @@ func (w *WikiFS) addImage(c conn, draft files.Ref, slug, image, mediaType string
 		if err != nil {
 			return "", err
 		}
-		sent, err := w.useLink(ctx, up.link, data)
+		sent, err := w.useLink(ctx, w.http, up.link, data)
 		if err != nil {
 			if again && ctx.Err() == nil {
 				continue

@@ -100,7 +100,7 @@ type pageState struct {
 // write never replaces what came after it.
 type WikiFS struct {
 	http    *http.Client
-	patient *http.Client // for what a model works at
+	patient *http.Client // for what a model works at, and for large files
 
 	changes core.Publisher[files.FSChange]
 	errs    core.Publisher[error]

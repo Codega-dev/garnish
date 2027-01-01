@@ -1,8 +1,10 @@
 package wikifs
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
+	"net/http"
 	"testing"
 
 	"example.com/garnish/wikipage/wikifake"
@@ -148,6 +150,30 @@ func TestDownloadingADataFile(t *testing.T) {
 		t.Errorf("after a link that was over: %q %v", data, err)
 	}
 }
+
+// A large file gets more time than a call or an image: the client's covers all of its bytes.
+func TestALargeFileHasTime(t *testing.T) {
+	_, w := withData(t, nil)
+	calls := w.http.Transport
+	w.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodGet {
+			return nil, errors.New("read with the client for calls")
+		}
+		return cmp.Or(calls, http.DefaultTransport).RoundTrip(r)
+	})
+	var r result[string]
+	w.At("").DataFile("/", "/guides/levels.json", func(_ string, b []byte, err error) { r.set(string(b), err) })
+	if pump(t, w, "the file", func() bool { return r.n > 0 }); r.err != nil || r.v != `{"a": 1}` {
+		t.Errorf("read %q, %v", r.v, r.err)
+	}
+	if w.patient.Timeout <= w.http.Timeout {
+		t.Errorf("%v is no more than %v", w.patient.Timeout, w.http.Timeout)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestSavingDataFiles(t *testing.T) {
 	srv, w := withData(t, nil)
