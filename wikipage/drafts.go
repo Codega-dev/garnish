@@ -22,6 +22,10 @@ const newDraftPick = "\x00new"
 // draftTopic is the topic of messages about a draft.
 const draftTopic = "wiki-draft:"
 
+// unsentTopic is that of a comment on a draft that is gone: no other message may take its
+// text away.
+const unsentTopic = "wiki-unsent:"
+
 func (p *Page) dialog(id string) *dialogs.Dialog {
 	d, _ := p.lookup(id).(*dialogs.Dialog)
 	return d
@@ -121,10 +125,14 @@ func (p *Page) gone(ref files.Ref) bool {
 // draftGone reports that the draft shown is no more.
 func (p *Page) draftGone() bool { return p.gone(p.ref) }
 
-// openAbout are the drafts that the page, and what is open over it, can do
+// openAbout are the drafts that the page, and what is open over it or beside it, can do
 // something to. One can be there more than once.
 func (p *Page) openAbout() []files.Ref {
-	return []files.Ref{p.ref, p.servedPage.draft, p.review.signRef, p.ask.q.draft}
+	refs := []files.Ref{p.ref, p.servedPage.draft, p.review.signRef, p.ask.q.draft}
+	for _, t := range p.servedList.talks {
+		refs = append(refs, t.ref)
+	}
+	return refs
 }
 
 // closeAbout closes what is open over the page and does something to ref, a draft that has
@@ -155,6 +163,11 @@ func (p *Page) closeAbout(ref files.Ref) {
 	}
 	if closed && (p.ref != ref || p.pane != "" || p.phone.covered) {
 		p.opts.Notify.Warning(draftTopic+string(ref), "“"+p.draftName(ref)+"” is gone: somebody published or discarded it.")
+	}
+	for _, t := range p.servedList.talks {
+		if text := t.typed(); t.ref == ref && text != "" { // its row goes with the draft
+			p.opts.Notify.Warning(unsentTopic+string(ref), "“"+p.draftName(ref)+"” is gone, and your comment on it was not sent: "+text)
+		}
 	}
 }
 

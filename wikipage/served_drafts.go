@@ -2,6 +2,7 @@ package wikipage
 
 import (
 	"slices"
+	"strings"
 
 	"example.com/garnish/app/discussion"
 	"example.com/garnish/app/servedpage"
@@ -117,9 +118,22 @@ func (t *DraftTalk) thread() *inputs.Discussion {
 	return core.FindByID(t, "wiki-draft-talk-thread").(*inputs.Discussion)
 }
 
-// load reads the comments. Those that are there already stay as they are.
+// typed is the comment that is being written.
+func (t *DraftTalk) typed() string {
+	in, _ := core.FindByID(t, t.thread().ID()+".composer-text").(*inputs.TextInput)
+	if in == nil {
+		return ""
+	}
+	return strings.TrimSpace(in.Text())
+}
+
+// load reads the comments. Those that are there already stay as they are, and all do when
+// the draft is gone.
 func (t *DraftTalk) load() {
 	p, w := t.page, t.page.wiki
+	if p.gone(t.ref) {
+		return
+	}
 	w.DraftComments(t.ref, func(comments []wikifs.DraftComment, err error) {
 		if p.wiki != w {
 			return

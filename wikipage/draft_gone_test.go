@@ -1,6 +1,8 @@
 package wikipage
 
 import (
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -9,7 +11,9 @@ import (
 	"example.com/garnish/app/servedpage"
 	"example.com/garnish/app/wikifs"
 	"example.com/garnish/wikipage/wikifake"
+	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
 )
 
 const goneText = "This draft is gone: somebody published or discarded it."
@@ -195,5 +199,45 @@ func TestADraftOfTheListIsGone(t *testing.T) {
 	r.loses("d1")
 	if n := r.note(draftTopic + "d1"); r.servedOpen() || n.Kind != notify.Warning || !strings.HasSuffix(n.Text, "is gone: somebody published or discarded it.") {
 		t.Errorf("open %v, told %+v", r.servedOpen(), n)
+	}
+}
+
+// A comment that is being written in the list goes with the row of its draft. The person gets
+// its text back.
+func TestACommentOnADraftThatIsGone(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		twoDrafts(s)
+		s.Views = []map[string]string{{"kind": "draft_list", "source": draftsPage}}
+		s.Answer = func(op string, req map[string]any) (int, any, bool) {
+			rows := []any{}
+			for _, ref := range []string{"d1", "d2"} {
+				if s.Drafts[ref] != nil {
+					rows = append(rows, map[string]any{"key": ref, "label": ref, "record": map[string]any{"path": "about.md"}})
+				}
+			}
+			return http.StatusOK, map[string]any{"rows": rows}, op == "drafts.list" && req["rows"] == true
+		}
+	}})
+	r.showing("/_index.md")
+	r.p.OpenDrafts()
+	talks := func() []*DraftTalk { return r.p.servedList.talks }
+	r.until("the discussions", func() bool { return len(talks()) == 2 })
+	at := slices.IndexFunc(talks(), func(d *DraftTalk) bool { return d.ref == "d2" })
+	core.FindByID(talks()[at], "wiki-draft-talk-thread.composer-text").(*inputs.TextInput).SetText("Which rope?")
+	r.loses("d1")
+	r.until("the row to go", func() bool { return len(talks()) == 1 })
+	if n := r.note(unsentTopic + "d1"); n.Text != "" {
+		t.Errorf("nobody wrote about it, told %q", n.Text)
+	}
+	r.loses("d2")
+	r.until("the row to go", func() bool { return len(talks()) == 0 })
+	r.quiet(50 * time.Millisecond)
+	if n := r.note(unsentTopic + "d2"); n.Kind != notify.Warning || n.Text != "“Second” is gone, and your comment on it was not sent: Which rope?" {
+		t.Errorf("told %+v", n)
+	}
+	for _, ref := range []string{"d1", "d2"} {
+		if n := r.note(draftTopic + ref); n.Text != "" {
+			t.Errorf("the server's error shows: %q", n.Text)
+		}
 	}
 }

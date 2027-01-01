@@ -308,7 +308,8 @@ draft's tabs are closed. When somebody else did it, the draft stays in front und
 name, with its tabs and a notice that it is gone, until the person opens another or the
 published pages. What is open then and does something to that draft closes
 (`Page.closeAbout`): the Publish dialog, the signatures, a question about it, the ⋮ menu.
-In the list of drafts a message says why. The question about unsaved text before leaving stays.
+In the list of drafts a message says why, and has the text of a comment that was being
+written there. The question about unsaved text before leaving stays.
 
 "Drafts…" shows the open drafts in the place of the pages: the plugin's page `draft_list`,
 below a heading with New draft and the choice of a repository (`drafts_list.go`). There a
