@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -473,10 +472,7 @@ func windowTitleForDir(dir string) string {
 	if dir == "" {
 		return "Garnish"
 	}
-	if name := startupMarkerName(dir); name != "" {
-		return name
-	}
-	return filepath.Base(dir)
+	return projectName(dir)
 }
 
 // ProjectRoot reports the open project's directory, the same value the

@@ -171,7 +171,7 @@ func projectExplorerRoots(dir, homeRoot string, viewDirs map[string]string) []fi
 	if homeRoot != "" && filepath.Clean(dir) == filepath.Clean(homeRoot) {
 		return explorerRoots(dir, viewDirs)
 	}
-	return []files.Root{{Path: dir, Label: filepath.Base(dir)}}
+	return []files.Root{{Path: dir, Label: projectName(dir)}}
 }
 
 // SetProjectRoot re-roots the designer's file explorer at dir so the tree
@@ -224,14 +224,14 @@ func (d *Designer) OpenProject(dir string, notifyFn notify.Func) {
 		d.rescopeChat(dir)
 		entry := resolveProjectEntry(dir)
 		if entry == "" {
-			notifyFn.Info("project:"+dir, "Opened project "+filepath.Base(dir)+" (no pages yet).")
+			notifyFn.Info("project:"+dir, "Opened project "+projectName(dir)+" (no pages yet).")
 			return
 		}
 		// Looking at a project of the server changes nothing in it.
 		migrated := d.tabs == nil && ensureProjectMarker(dir, entry)
 		d.OpenCanvasTab(entry)
 		if migrated {
-			notifyFn.Info("project:"+dir, "Opened project "+filepath.Base(dir)+" (wrote garnish.json).")
+			notifyFn.Info("project:"+dir, "Opened project "+projectName(dir)+" (wrote garnish.json).")
 		} else {
 			// The plain success is dropped; clearing retires any stale note.
 			notifyFn.Clear("project:" + dir)

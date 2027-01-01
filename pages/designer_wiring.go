@@ -211,7 +211,7 @@ func isGlimmerModuleFile(path string) bool {
 // .glimmer.go files.
 func explorerRoots(projectRoot string, viewDirs map[string]string) []files.Root {
 	roots := []files.Root{
-		{Path: projectRoot, Label: filepath.Base(projectRoot)},
+		{Path: projectRoot, Label: projectName(projectRoot)},
 	}
 	seen := map[string]bool{filepath.Clean(projectRoot): true}
 	addRoot := func(path, label string) {
