@@ -298,6 +298,37 @@ func TestOnlyTheSecondRepository(t *testing.T) {
 	r.until("that there is no such page", func() bool { return r.p.missing != nil })
 }
 
+// Somebody loses the right to the repository that is open. Nobody picked another one: the
+// page stays, with what is typed, the picker names none, and each that is left can be picked.
+func TestARepositoryThatMayNoLongerBeRead(t *testing.T) {
+	var y *wikifake.Server
+	srv := yard(func(s *wikifake.Server) { y = s })
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		srv(s)
+		s.AddRepo("dock", "The dock", "g-dock", map[string]string{"_index.md": doc("Dock", "Ships.")})
+	}})
+	pick := r.p.repos.picker.pick
+	r.until("the choice", func() bool { return r.visible("wiki-repo-pick") })
+	r.pickOption(pick, "The yard")
+	r.until("the yard", func() bool { return r.p.Repo() == "yard" && r.p.active != "" })
+	r.draft("d1")
+	r.typeText("mine ")
+	r.srv.With(func() { y.Access = map[string]any{"read": false, "edit": false, "publish": false} })
+	r.p.refresh()
+	r.until("the repositories that are left", func() bool { return len(r.p.Repos()) == 2 })
+	if r.p.Repo() != "yard" || pick.Value() != "" || r.isOpen("wiki-ask-dialog") {
+		t.Errorf("in %q, picked %q, asks: %v", r.p.Repo(), pick.Value(), r.isOpen("wiki-ask-dialog"))
+	}
+	contains(t, "text", r.ed().Source(), "mine ")
+	r.pickOption(pick, "Wiki")
+	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
+	r.press("wiki-ask-other")
+	r.until("the first repository", func() bool { return r.p.Repo() == "" && r.p.active != "" })
+	if pick.Value() != firstRepoPick {
+		t.Errorf("picked %q", pick.Value())
+	}
+}
+
 // Unsaved text is asked about before another repository shows, and staying changes
 // nothing.
 func TestChangingTheRepositoryAsks(t *testing.T) {

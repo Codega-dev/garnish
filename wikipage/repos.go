@@ -1,6 +1,7 @@
 package wikipage
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -245,21 +246,17 @@ func (p *Page) syncRepos() {
 	p.offerRepos(p.repos.picker.pick)
 }
 
-// offerRepos has pick show the repositories, and the one that is shown as the choice.
+// offerRepos has pick show the repositories, and the one that is shown as the choice. One
+// that the person may not read any more is no choice, and then none is made.
 func (p *Page) offerRepos(pick *inputs.ComboBox) {
 	options := make([]inputs.ComboOption, len(p.repos.list))
-	at := 0
 	for i, r := range p.repos.list {
 		options[i] = inputs.ComboOption{Value: r.Name, Label: r.Title, Detail: r.Description}
 		if r.Name == "" {
 			options[i].Value = firstRepoPick
 		}
-		if r.Name == p.repos.name {
-			at = i
-		}
 	}
-	pick.SetOptionPairs(options)
-	pick.SetValue(options[at].Value)
+	offer(pick, options, cmp.Or(p.repos.name, firstRepoPick))
 }
 
 // pickedRepo is the name of the repository that is chosen in pick.
