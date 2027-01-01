@@ -210,3 +210,13 @@ func TestColumnSchemaForm_ReferenceNeedsListedTable(t *testing.T) {
 		t.Fatal("Valid passed a reference with no table")
 	}
 }
+
+// The form shows another column, whose tables to refer to are others.
+func TestColumnSchemaForm_AnotherColumnKeepsItsReference(t *testing.T) {
+	f := NewColumnSchemaForm()
+	f.SetValues(ColumnSchemaValues{Type: "reference", ReferenceTable: "boats", ReferenceTables: []string{"boats", "crews"}})
+	f.SetValues(ColumnSchemaValues{Type: "reference", ReferenceTable: "crews", ReferenceTables: []string{"crews", "ports"}})
+	if f.referenceTable != "crews" || f.referenceCombo.Value() != "crews" {
+		t.Errorf("refers to %q, the picker says %q", f.referenceTable, f.referenceCombo.Value())
+	}
+}

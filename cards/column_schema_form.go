@@ -219,6 +219,7 @@ func (f *ColumnSchemaForm) SetValues(v ColumnSchemaValues) {
 		f.typeCombo.Selected = indexOfString(columnSchemaTypes, f.typ)
 	}
 	if f.referenceCombo != nil {
+		f.referenceCombo.Selected = -1 // else losing the last column's table reads as a pick of none
 		f.referenceCombo.SetOptions(f.referenceOpts)
 		f.referenceCombo.Selected = indexOfString(f.referenceOpts, f.referenceTable)
 	}
