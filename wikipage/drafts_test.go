@@ -260,6 +260,24 @@ func TestADraftThatIsGoneIsNoServerError(t *testing.T) {
 	}
 }
 
+// Another draft can get the id of one that is gone. It has its own name then, and is not
+// called gone.
+func TestADraftWithTheIDOfOneThatIsGone(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 })
+	pages := maps.Clone(r.srv.Pages["d1"])
+	r.srv.With(func() { delete(r.srv.Pages, "d1"); delete(r.srv.Drafts, "d1") })
+	r.srv.Subs.Event("wiki.changed", map[string]any{"draft": "d1"})
+	r.until("the notice", func() bool { return strings.Contains(r.notice(), "This draft is gone") })
+	r.srv.With(func() { r.srv.Pages["d1"] = pages; r.srv.Drafts["d1"] = &wikifake.Draft{Name: "New season"} })
+	r.srv.Subs.Event("wiki.changed", map[string]any{"draft": "d1"})
+	r.until("the other draft", func() bool { return r.notice() == "" && r.visible("wiki-publish") })
+	if pick := r.p.bar.pick; pick.Options()[pick.Selected] != "New season" {
+		t.Errorf("the bar calls it %q", pick.Options()[pick.Selected])
+	}
+}
+
 // A list of pages that cannot be read for another reason is told of once, in the bar, in a
 // draft and among the published pages, until it can be read.
 func TestTheListOfPagesCannotBeRead(t *testing.T) {

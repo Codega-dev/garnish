@@ -225,6 +225,9 @@ func (p *Page) notice() *notice {
 	if n := p.pictureNotice(); n != nil {
 		return n
 	}
+	if p.draftGone() {
+		return p.goneNotice()
+	}
 	if p.general != nil {
 		return p.general
 	}

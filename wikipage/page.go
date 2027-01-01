@@ -575,8 +575,8 @@ type listFailure struct {
 }
 
 // listFailed takes a list of pages that could not be read. In a draft it may be that the
-// draft is gone, which the server does not say: the list of drafts does, and checkDraft
-// then says that alone.
+// draft is gone, which the server does not say: the list of drafts does, and then
+// the bar says that alone.
 func (p *Page) listFailed(err error) {
 	if p.unread != nil {
 		p.unread.err = err

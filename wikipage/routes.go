@@ -296,7 +296,6 @@ func (p *Page) followIn(pl place) {
 			p.leavePage()
 			p.useRef(pl.ref)
 			p.newRef = false
-			p.checkDraft()
 			p.followHere(pl)
 		}, p.stayed)
 		return

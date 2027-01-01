@@ -63,7 +63,6 @@ func (p *Page) loadDrafts() {
 			for _, d := range list {
 				delete(p.created, d.ID)
 			}
-			p.checkDraft()
 		}
 		waiting := p.onDrafts
 		p.onDrafts = nil
@@ -113,13 +112,10 @@ func (p *Page) draftGone() bool {
 	return p.ref != "" && p.draftsIn && p.draftsErr == nil && !p.created[p.ref] && p.draftRow(p.ref) == nil
 }
 
-// checkDraft notices that the draft shown is gone. Its tabs stay: they may
-// hold text that is saved nowhere.
-func (p *Page) checkDraft() {
-	if !p.draftGone() {
-		return
-	}
-	p.general = &notice{severity: inputs.NoticeWarning, text: "This draft is gone: somebody published or discarded it." + p.keepsText(),
+// goneNotice says that the draft shown is gone. Its tabs stay: they may hold text that is
+// saved nowhere.
+func (p *Page) goneNotice() *notice {
+	return &notice{severity: inputs.NoticeWarning, text: "This draft is gone: somebody published or discarded it." + p.keepsText(),
 		actions: []noticeAction{{"Go to the published pages", func() { p.OpenDraft("") }}}}
 }
 
@@ -156,7 +152,6 @@ func (p *Page) showRef(ref files.Ref, wanted ...string) {
 		want = []string{p.active}
 	}
 	p.useRef(ref)
-	p.checkDraft()
 	p.wiki.LoadPages(ref, func(pages []wikifs.Page, err error) {
 		if p.ref != ref || p.active != "" || p.opening.path != "" {
 			return

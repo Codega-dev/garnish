@@ -155,7 +155,6 @@ func (l *LanguagesPane) openIn(ref files.Ref, pagePath string) {
 	p.guard(func() {
 		p.uncover()
 		p.useRef(ref)
-		p.checkDraft()
 		p.openPath(pagePath, "")
 	}, nil)
 }
