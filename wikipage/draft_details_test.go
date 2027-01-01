@@ -138,6 +138,15 @@ func TestMentionsWithoutTheRight(t *testing.T) {
 	if n := len(r.srv.Requests("people")); answers != 3 || n != 1 {
 		t.Errorf("%d answers from %d questions", answers, n)
 	}
+	// Once their rights are read again they may have it.
+	r.srv.With(func() { r.srv.Answer = nil })
+	r.p.refresh()
+	r.until("the rights", func() bool { return r.p.aside.nobody == nil })
+	ask("ann")
+	r.until("the answer", func() bool { return answers == 4 })
+	if n := len(r.srv.Requests("people")); n != 2 {
+		t.Errorf("with the right the server is asked %d times", n)
+	}
 }
 
 // The list leads to a draft's signatures without opening the draft.

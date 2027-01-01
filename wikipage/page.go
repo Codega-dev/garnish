@@ -523,6 +523,7 @@ func (p *Page) loadAccess() {
 	w.Access(func(a wikifs.Access, err error) {
 		could := p.canEdit()
 		p.access, p.accessErr, p.accessIn = a, err, true
+		p.aside.nobody = nil // they may be told who there is by now
 		if errors.Is(err, wikifs.ErrServerSwitched) {
 			return
 		}
