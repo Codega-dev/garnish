@@ -56,7 +56,6 @@ func (w *WikiFS) Drafts(done func([]Draft, error)) {
 				return
 			}
 			if err == nil {
-				w.names = map[files.Ref]string{}
 				for _, d := range out.Drafts {
 					w.names[d.ID] = d.Name
 				}
@@ -87,7 +86,8 @@ func (w *WikiFS) Refs(_ string, done func([]files.Ref, error)) {
 	})
 }
 
-// RefName returns a draft's name from the last listing, "" when unknown.
+// RefName returns the name a draft was last listed with, also when it is gone by now, ""
+// when unknown.
 func (w *WikiFS) RefName(ref files.Ref) string {
 	w.mu.Lock()
 	defer w.mu.Unlock()

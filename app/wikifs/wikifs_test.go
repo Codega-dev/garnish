@@ -591,12 +591,23 @@ func TestMkdirHoldsAFolderUntilAPageIsWritten(t *testing.T) {
 }
 
 func TestRefs(t *testing.T) {
-	_, w := open(t)
+	f, w := open(t)
 	var r result[[]files.Ref]
 	w.Refs("", r.set)
 	refs, err := r.wait(t, w)
 	if err != nil || !slices.Equal(refs, []files.Ref{"", "d1"}) || w.RefName("d1") != "My draft" {
 		t.Errorf("refs = %v %v %q", refs, err, w.RefName("d1"))
+	}
+	// Somebody published or discarded it.
+	f.mu.Lock()
+	f.answer = func(op string, _ map[string]any) (int, any, bool) {
+		return 200, map[string]any{"drafts": []any{}}, op == "drafts.list"
+	}
+	f.mu.Unlock()
+	r = result[[]files.Ref]{}
+	w.Refs("", r.set)
+	if refs, err := r.wait(t, w); err != nil || !slices.Equal(refs, []files.Ref{""}) || w.RefName("d1") != "My draft" {
+		t.Errorf("then refs = %v %v %q", refs, err, w.RefName("d1"))
 	}
 }
 

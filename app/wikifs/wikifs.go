@@ -121,7 +121,7 @@ type WikiFS struct {
 	pages    map[pageKey]*pageState
 	titles   map[pageKey]string     // of the pages read, for those the tree does not list
 	folders  map[files.Ref][]string // pending empty folders, in creation order
-	names    map[files.Ref]string   // draft names from the last drafts list
+	names    map[files.Ref]string   // draft names as last listed, also of those that are gone
 	jobs     []*writeJob
 	writing  bool
 	lastSave SaveResult
