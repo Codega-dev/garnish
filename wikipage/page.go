@@ -821,8 +821,8 @@ func (p *Page) showMissing(pagePath string) {
 
 // sayDeleted says, in the place of what the page says now, that the draft shown deletes
 // the published page at pagePath, and offers it back; or, for a page that only moved, leads
-// to it. It does nothing for another path, and when the person went elsewhere before the
-// answer.
+// to it. A link can leave the folder of the language out of the path. It does nothing for
+// another path, and when the person went elsewhere before the answer.
 func (p *Page) sayDeleted(pagePath string) {
 	ref, view, active, said := p.ref, p.view, p.active, p.missing
 	if !p.canEdit() {
@@ -830,13 +830,14 @@ func (p *Page) sayDeleted(pagePath string) {
 	}
 	here := func() bool { return p.view == view && p.active == active && p.missing == said }
 	p.wiki.LoadPages("", func(pages []wikifs.Page, err error) {
-		at := slices.IndexFunc(pages, func(pg wikifs.Page) bool { return pg.Path == pagePath })
+		in := path.Join(p.wiki.HomeFolder(), pagePath)
+		at := slices.IndexFunc(pages, func(pg wikifs.Page) bool { return pg.Path == pagePath || pg.Path == in })
 		if err != nil || at < 0 || !here() {
 			return
 		}
 		p.wiki.DraftDetail(ref, func(d wikifs.DraftDetail, err error) {
 			i := slices.IndexFunc(d.Changes, func(c wikifs.DraftChange) bool {
-				return c.Status == "D" && strings.TrimPrefix(c.Path, "/") == strings.TrimPrefix(pagePath, "/")
+				return c.Status == "D" && c.Path == pages[at].Path
 			})
 			if err != nil || i < 0 || !here() {
 				return

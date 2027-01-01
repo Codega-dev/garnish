@@ -519,6 +519,21 @@ func TestADeletedPageCanBeRestored(t *testing.T) {
 	}
 }
 
+// In a wiki with languages a link names a page without the language's folder, and finds the
+// one that the draft deletes too.
+func TestADeletedPageOfALanguage(t *testing.T) {
+	pages := map[string]string{"en/_index.md": doc("Home", "x"), "en/a.md": doc("A", "x"), "en/b.md": doc("B", "x"), "de/_index.md": doc("Start", "x")}
+	r := open(t, setup{pages: pages, srv: func(s *wikifake.Server) { s.Languages = []string{"en", "de"} }})
+	r.draft("d1")
+	r.page("/en/a.md")
+	_ = r.p.deleteEntries([]files.FileEntry{entry("/en/b.md", "B", false)})
+	r.until("it to go", func() bool { return !r.has("d1", "en/b.md") })
+	r.p.followLink("/en/a.md", core.ClassifyLink("/b/"))
+	r.until("the offer", func() bool { return strings.HasPrefix(r.notice(), "“B” is deleted in this draft.") })
+	r.action("Restore")
+	r.showing("/en/b.md")
+}
+
 func TestMovesThatCannotBe(t *testing.T) {
 	r := open(t, setup{srv: func(s *wikifake.Server) {
 		s.Pages["d1"]["signed.md"] = "---\ntitle: Signed\nsigned:\n  - email: a@b\n---\n\nx\n"
