@@ -95,6 +95,8 @@ type DraftTalk struct {
 	ref    files.Ref
 	source *inputs.CommentSliceSource
 	shown  []wikifs.DraftComment
+	closed bool   // its row went
+	lost   string // what keep has given back
 }
 
 func (p *Page) newDraftTalk(ref files.Ref) *DraftTalk {
@@ -105,10 +107,14 @@ func (p *Page) newDraftTalk(ref files.Ref) *DraftTalk {
 	thread.SetModes(draftTalkModes)
 	thread.SetMentionSupplier(p.mentions)
 	thread.SetSource(t.source)
-	l := &p.servedList
+	l, w := &p.servedList, p.wiki
 	l.talks = append(l.talks, t)
 	t.AddUnmountCancel(func() {
+		t.closed = true
 		l.talks = slices.DeleteFunc(l.talks, func(o *DraftTalk) bool { return o == t })
+		if p.wiki == w && !p.closed { // else the person has left, or is another one
+			t.keep(t.typed())
+		}
 	})
 	t.load()
 	return t
@@ -125,6 +131,22 @@ func (t *DraftTalk) typed() string {
 		return ""
 	}
 	return strings.TrimSpace(in.Text())
+}
+
+// keep gives back the text of a comment that was not sent and has no box any more: its row
+// goes with the draft.
+func (t *DraftTalk) keep(text string) {
+	p := t.page
+	if text == "" {
+		return
+	}
+	t.lost = strings.TrimPrefix(t.lost+"\n"+text, "\n")
+	said := "Your comment on “" + p.draftName(t.ref) + "” was not sent: "
+	if p.gone(t.ref) {
+		said = "“" + p.draftName(t.ref) + "” is gone, and your comment on it was not sent: "
+	}
+	p.unsent = append(p.unsent, unsentTopic+string(t.ref))
+	p.opts.Notify.Warning(unsentTopic+string(t.ref), said+t.lost)
 }
 
 // load reads the comments. Those that are there already stay as they are, and all do when
@@ -150,11 +172,16 @@ func (t *DraftTalk) load() {
 	})
 }
 
-// send sends a comment on the draft. What could not be sent is back in the box.
+// send sends a comment on the draft. What could not be sent is back in the box, or in a
+// message when that is gone.
 func (t *DraftTalk) send(sub inputs.DiscussionSubmission) {
 	p, w := t.page, t.page.wiki
 	w.CommentDraft(t.ref, discussion.WriteMentions(sub.Text, sub.Mentions), func(err error) {
 		if p.wiki != w {
+			return
+		}
+		if err != nil && t.closed {
+			t.keep(sub.Text)
 			return
 		}
 		if err != nil {

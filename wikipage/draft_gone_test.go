@@ -202,9 +202,8 @@ func TestADraftOfTheListIsGone(t *testing.T) {
 	}
 }
 
-// A comment that is being written in the list goes with the row of its draft. The person gets
-// its text back.
-func TestACommentOnADraftThatIsGone(t *testing.T) {
+// listed opens the list of two drafts, with a discussion in the row of each.
+func listed(t *testing.T) *rig {
 	r := open(t, setup{srv: func(s *wikifake.Server) {
 		twoDrafts(s)
 		s.Views = []map[string]string{{"kind": "draft_list", "source": draftsPage}}
@@ -220,17 +219,41 @@ func TestACommentOnADraftThatIsGone(t *testing.T) {
 	}})
 	r.showing("/_index.md")
 	r.p.OpenDrafts()
-	talks := func() []*DraftTalk { return r.p.servedList.talks }
-	r.until("the discussions", func() bool { return len(talks()) == 2 })
-	at := slices.IndexFunc(talks(), func(d *DraftTalk) bool { return d.ref == "d2" })
-	core.FindByID(talks()[at], "wiki-draft-talk-thread.composer-text").(*inputs.TextInput).SetText("Which rope?")
+	r.until("the discussions", func() bool { return len(r.p.servedList.talks) == 2 })
+	return r
+}
+
+// talk is the discussion of a draft of the list.
+func (r *rig) talk(ref files.Ref) *DraftTalk {
+	r.Helper()
+	at := slices.IndexFunc(r.p.servedList.talks, func(d *DraftTalk) bool { return d.ref == ref })
+	if at < 0 {
+		r.Fatalf("no discussion of %q", ref)
+	}
+	return r.p.servedList.talks[at]
+}
+
+func (t *DraftTalk) types(text string) {
+	core.FindByID(t, "wiki-draft-talk-thread.composer-text").(*inputs.TextInput).SetText(text)
+}
+
+func (r *rig) talksLeft(n int) {
+	r.Helper()
+	r.until("the row to go", func() bool { return len(r.p.servedList.talks) == n })
+}
+
+// A comment that is being written in the list goes with the row of its draft. The person gets
+// its text back.
+func TestACommentOnADraftThatIsGone(t *testing.T) {
+	r := listed(t)
+	r.talk("d2").types("Which rope?")
 	r.loses("d1")
-	r.until("the row to go", func() bool { return len(talks()) == 1 })
+	r.talksLeft(1)
 	if n := r.note(unsentTopic + "d1"); n.Text != "" {
 		t.Errorf("nobody wrote about it, told %q", n.Text)
 	}
 	r.loses("d2")
-	r.until("the row to go", func() bool { return len(talks()) == 0 })
+	r.talksLeft(0)
 	r.quiet(50 * time.Millisecond)
 	if n := r.note(unsentTopic + "d2"); n.Kind != notify.Warning || n.Text != "“Second” is gone, and your comment on it was not sent: Which rope?" {
 		t.Errorf("told %+v", n)
@@ -238,6 +261,69 @@ func TestACommentOnADraftThatIsGone(t *testing.T) {
 	for _, ref := range []string{"d1", "d2"} {
 		if n := r.note(draftTopic + ref); n.Text != "" {
 			t.Errorf("the server's error shows: %q", n.Text)
+		}
+	}
+}
+
+// The list can read its rows again before the page knows that the draft is gone.
+func TestACommentInARowThatGoesFirst(t *testing.T) {
+	r := listed(t)
+	r.talk("d2").types("Which rope?")
+	r.srv.With(func() { delete(r.srv.Pages, "d2"); delete(r.srv.Drafts, "d2") })
+	for _, heard := range r.p.servedList.heard {
+		heard()
+	}
+	r.talksLeft(1)
+	if n := r.note(unsentTopic + "d2"); r.p.gone("d2") || n.Kind != notify.Warning || n.Text != "Your comment on “Second” was not sent: Which rope?" {
+		t.Errorf("gone %v, told %+v", r.p.gone("d2"), n)
+	}
+}
+
+// A comment that was on its way when the draft went is refused when its box is gone too. What
+// was typed since is not lost for it.
+func TestACommentSentToADraftThatIsGone(t *testing.T) {
+	r := listed(t)
+	sent := make(chan struct{})
+	r.srv.With(func() {
+		r.srv.Hold = func(op string, _ map[string]any) {
+			if op == "draft.comment" {
+				<-sent
+			}
+		}
+		rows := r.srv.Answer
+		r.srv.Answer = func(op string, req map[string]any) (int, any, bool) {
+			if op == "draft.comment" {
+				return http.StatusNotFound, map[string]string{"message": "unknown draft"}, true
+			}
+			return rows(op, req)
+		}
+	})
+	talk := r.talk("d2")
+	talk.send(inputs.DiscussionSubmission{Text: "Which rope?"})
+	talk.types("The old one")
+	r.loses("d2")
+	r.talksLeft(1)
+	close(sent)
+	r.until("the text", func() bool { return strings.Contains(r.note(unsentTopic+"d2").Text, "Which rope?") })
+	contains(t, "told", r.note(unsentTopic+"d2").Text, "The old one")
+}
+
+// What somebody wrote is not shown to the next person, in no message either.
+func TestACommentIsNotForTheNextPerson(t *testing.T) {
+	r := listed(t)
+	r.talk("d1").types("Mine, too")
+	r.talk("d2").types("Which rope?")
+	r.loses("d2")
+	r.talksLeft(1)
+	if r.note(unsentTopic+"d2").Text == "" {
+		t.Fatal("not told")
+	}
+	r.p.Retarget(Binding{Endpoint: r.srv.Endpoint(), Token: wikifake.Token, Viewer: Viewer{ID: "u2", Name: "Bea"}})
+	r.p.OpenDrafts()
+	r.until("the list", func() bool { return r.p.servedList.wiki == r.p.wiki && len(r.p.servedList.talks) == 1 })
+	for _, ref := range []string{"d1", "d2"} {
+		if n := r.note(unsentTopic + ref); n.Text != "" {
+			t.Errorf("Bea is told %q", n.Text)
 		}
 	}
 }

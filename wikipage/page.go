@@ -61,6 +61,7 @@ type Page struct {
 	draftsErr  error
 	draftsIn   bool
 	created    map[files.Ref]bool // made here, maybe not listed yet
+	unsent     []string           // the topics of messages with a comment that was not sent
 	draftsSoon bool
 	// draftsAsked counts the lists asked for, and draftsGot is the latest in.
 	draftsAsked, draftsGot int
@@ -377,7 +378,11 @@ func (p *Page) Find(query string) { p.openFind(query) }
 
 // connect binds a server and shows its published pages.
 func (p *Page) connect(b Binding) {
-	p.dropChat() // it shows what the person before asked
+	p.dropChat()                     // it shows what the person before asked
+	for _, topic := range p.unsent { // and these what they wrote
+		p.opts.Notify.Clear(topic)
+	}
+	p.unsent = nil
 	p.assist.forget(b)
 	p.bind = b
 	p.store = omnifs.NewUploadsFS(gql.New(b.Endpoint, b.Token))
