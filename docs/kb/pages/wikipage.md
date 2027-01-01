@@ -306,7 +306,9 @@ co-editing channel in one place (`Page.useRef`), after the question about unsave
 text. After a publish or a discard the published pages show again and the
 draft's tabs are closed. When somebody else did it, the draft stays in front under its
 name, with its tabs and a notice that it is gone, until the person opens another or the
-published pages.
+published pages. What is open then and does something to that draft closes
+(`Page.closeAbout`): the Publish dialog, the signatures, a question about it, the ⋮ menu.
+In the list of drafts a message says why. The question about unsaved text before leaving stays.
 
 "Drafts…" shows the open drafts in the place of the pages: the plugin's page `draft_list`,
 below a heading with New draft and the choice of a repository (`drafts_list.go`). There a

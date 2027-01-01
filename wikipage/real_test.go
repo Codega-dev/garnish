@@ -73,6 +73,7 @@ func TestRealWiki(t *testing.T) {
 		{"a link to a file gives it", (*story).linksToFiles},
 		{"a deleted page comes back", (*story).restoresAPage},
 		{"another draft after one that is gone", (*story).losesADraft},
+		{"a draft is published while somebody is asked about it", (*story).publishedMeanwhile},
 		{"the file of a new page is named", (*story).namesAFile},
 		{"somebody is named in a comment", (*story).mentions},
 		{"a list of questions is answered", (*story).answersAList}, // the server can search from now on

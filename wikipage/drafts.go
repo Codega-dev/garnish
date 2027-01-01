@@ -57,11 +57,17 @@ func (p *Page) loadDrafts() {
 			return
 		}
 		p.draftsGot = n
+		about := slices.DeleteFunc(p.openAbout(), p.gone) // by the list before
 		p.draftsErr, p.draftsIn = err, true
 		if err == nil {
 			p.drafts = list
 			for _, d := range list {
 				delete(p.created, d.ID)
+			}
+			for _, ref := range about {
+				if p.gone(ref) {
+					p.closeAbout(ref)
+				}
 			}
 		}
 		waiting := p.onDrafts
@@ -107,9 +113,49 @@ func (p *Page) draftName(ref files.Ref) string {
 	return string(ref)
 }
 
-// draftGone reports that the draft shown is no more, as the last list of drafts says.
-func (p *Page) draftGone() bool {
-	return p.ref != "" && p.draftsIn && p.draftsErr == nil && !p.created[p.ref] && p.draftRow(p.ref) == nil
+// gone reports that a draft is no more, as the last list of drafts says.
+func (p *Page) gone(ref files.Ref) bool {
+	return ref != "" && p.draftsIn && p.draftsErr == nil && !p.created[ref] && p.draftRow(ref) == nil
+}
+
+// draftGone reports that the draft shown is no more.
+func (p *Page) draftGone() bool { return p.gone(p.ref) }
+
+// openAbout are the drafts that the page, and what is open over it, can do
+// something to. One can be there more than once.
+func (p *Page) openAbout() []files.Ref {
+	return []files.Ref{p.ref, p.servedPage.draft, p.review.signRef, p.ask.q.draft}
+}
+
+// closeAbout closes what is open over the page and does something to ref, a draft that has
+// just gone. The bar says why, or a message where the bar does not show or is about another
+// draft. What asks about leaving stays: one can still leave.
+func (p *Page) closeAbout(ref files.Ref) {
+	closed := false
+	shut := func(id string) {
+		closed = closed || p.dialog(id).IsOpen()
+		p.closeDialog(id)
+	}
+	if p.ask.q.draft == ref {
+		shut("wiki-ask-dialog")
+	}
+	if p.servedPage.draft == ref {
+		shut("wiki-served-dialog")
+		p.closeServed()
+	}
+	if p.review.signRef == ref {
+		shut("wiki-sign-dialog")
+		p.stopSigning()
+	}
+	if p.ref == ref {
+		for _, id := range []string{"wiki-version-dialog", "wiki-compare-dialog", "wiki-new-dialog", "wiki-guide-add-dialog"} {
+			shut(id)
+		}
+		p.bar.menu.Hide()
+	}
+	if closed && (p.ref != ref || p.pane != "" || p.phone.covered) {
+		p.opts.Notify.Warning(draftTopic+string(ref), "“"+p.draftName(ref)+"” is gone: somebody published or discarded it.")
+	}
 }
 
 // goneNotice says that the draft shown is gone. Its tabs stay: they may hold text that is
@@ -270,7 +316,7 @@ func (p *Page) publishDraft(ref files.Ref) {
 	}
 	if ref == p.ref && p.unsavedText() {
 		p.askFirst(question{title: "Save before publishing?", body: "These pages have unsaved text:\n" + p.unsavedList() + "\nOnly what is saved is published.",
-			ok: "Save", onOK: func() { p.saveThen(show) }})
+			draft: ref, ok: "Save", onOK: func() { p.saveThen(show) }})
 		return
 	}
 	show()
@@ -399,7 +445,7 @@ func (p *Page) discard(ref files.Ref) {
 	if ref == p.ref && p.unsavedText() {
 		body = "Its changes are deleted, with the text you have not saved. This cannot be undone."
 	}
-	p.askFirst(question{title: "Discard “" + name + "”?", body: body, ok: "Discard draft", onOK: func() { p.sendDiscard(ref, false) }})
+	p.askFirst(question{title: "Discard “" + name + "”?", body: body, draft: ref, ok: "Discard draft", onOK: func() { p.sendDiscard(ref, false) }})
 }
 
 func (p *Page) sendDiscard(ref files.Ref, anyones bool) {
@@ -415,7 +461,7 @@ func (p *Page) sendDiscard(ref files.Ref, anyones bool) {
 				owner = cmp.Or(d.CreatorName, d.Creator, owner)
 			}
 			p.askFirst(question{title: "Discard a draft that is not yours?", body: "“" + name + "” was made by " + owner + ". Its changes are deleted for everybody. This cannot be undone.",
-				ok: "Discard their draft", onOK: func() { p.sendDiscard(ref, true) }})
+				draft: ref, ok: "Discard their draft", onOK: func() { p.sendDiscard(ref, true) }})
 			return
 		}
 		if err != nil {
@@ -429,9 +475,11 @@ func (p *Page) sendDiscard(ref files.Ref, anyones bool) {
 }
 
 // question is one asked in the page's dialog. An empty other leaves that button
-// out; cancel runs when the dialog closes without an answer.
+// out; cancel runs when the dialog closes without an answer. draft is the one that an
+// answer does something to: the question closes when that is gone.
 type question struct {
 	title, body, ok, other string
+	draft                  files.Ref
 	onOK, onOther, cancel  func()
 }
 

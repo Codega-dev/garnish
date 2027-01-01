@@ -271,7 +271,7 @@ func (p *Page) changedNotice(file, start string, wasNew, gone bool) *notice {
 	n := &notice{severity: inputs.NoticeWarning}
 	reload := noticeAction{"Drop my text and show theirs", func() {
 		p.askFirst(question{title: "Drop your text?", body: "What you typed on “" + p.PageTitle(file) + "” and did not save is lost.",
-			ok: "Drop my text", onOK: func() { p.reopen(file) }})
+			draft: p.ref, ok: "Drop my text", onOK: func() { p.reopen(file) }})
 	}}
 	switch {
 	case gone:

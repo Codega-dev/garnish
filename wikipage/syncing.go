@@ -14,7 +14,7 @@ func (p *Page) syncDraft(ref files.Ref) {
 	send := func() { p.leave(func() { p.sendSync(ref, nil) }, nil) }
 	if ref == p.ref && p.unsavedText() {
 		p.askFirst(question{title: "Save first?", body: "These pages have unsaved text:\n" + p.unsavedList() + "\nThe published changes are brought into the draft as it is saved.",
-			ok: "Save", onOK: func() { p.saveThen(send) }})
+			draft: ref, ok: "Save", onOK: func() { p.saveThen(send) }})
 		return
 	}
 	send()
@@ -99,7 +99,7 @@ func (p *Page) undoChange(ref files.Ref, file wikifs.DraftChange, name string) {
 	if ed := p.docs.EditorAt(file.Path); ref == p.ref && ed != nil && ed.IsDirty() {
 		body += " So is its text that is not saved."
 	}
-	p.askFirst(question{title: "Undo the change to " + name + "?", body: body, ok: "Undo the change", onOK: func() {
+	p.askFirst(question{title: "Undo the change to " + name + "?", body: body, draft: ref, ok: "Undo the change", onOK: func() {
 		p.leave(func() { p.sendRevert(ref, file, "The change to "+name+" is undone", nil) }, nil)
 	}})
 }

@@ -200,7 +200,7 @@ func (p *Page) save(name string, data []byte, done func(as string, err error)) {
 func (p *Page) saveOver(file string) {
 	view := p.view
 	p.askFirst(question{title: "Save over their changes?", body: "What somebody else saved in “" + p.PageTitle(file) + "” is replaced by your text.",
-		ok: "Save my text", onOK: func() {
+		draft: p.ref, ok: "Save my text", onOK: func() {
 			view.Peek(file, func(pk wikifs.Peeked, err error) {
 				if p.view != view || p.docs.EditorAt(file) == nil {
 					return

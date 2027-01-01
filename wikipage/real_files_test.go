@@ -118,6 +118,42 @@ func (s *story) losesADraft() {
 	emma.until("Emma's published pages", func() bool { return emma.p.ref == "" && emma.p.active != "" })
 }
 
+// publishedMeanwhile has Pat look at the schedule of a draft, which is published elsewhere
+// before they have decided.
+func (s *story) publishedMeanwhile() {
+	eli, pat := s.eli, s.pat
+	together(eli, pat)
+	s.newDraft("Winter moorings", "/guides/setup.md")
+	draft := string(s.draft)
+	s.srv.Must("eli", "save_many", map[string]any{"draft": draft, "message": "Ice", "files": []any{map[string]any{"path": "policies/ice.md", "base_version": "",
+		"source": "---\ntitle: Ice\n---\n\nKeep off it.\n"}}}, nil)
+	var check struct{ Head string }
+	s.srv.Must("pat", "draft.publish_check", map[string]any{"draft": draft}, &check)
+	s.srv.Must("pat", "draft.schedule", map[string]any{"draft": draft, "head": check.Head, "publish_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}, nil)
+	pat.chooseDraft(s.draft, "/guides/setup.md")
+	pat.until("the schedule in the bar", func() bool { return strings.Contains(pat.text("wiki-status"), "To be published") })
+	pat.press("wiki-publish")
+	pat.until("the schedule", func() bool {
+		return pat.servedOpen() && pat.p.lookup("wiki-send-unschedule") != nil && pat.visible("wiki-send-unschedule")
+	})
+	pat.shot("publish-question")
+	s.srv.Must("pat", "draft.publish", map[string]any{"draft": draft}, nil)
+	pat.until("Pat to be told", func() bool { return strings.HasPrefix(pat.notice(), "This draft is gone") })
+	if pat.servedOpen() {
+		s.Error("Pat can still change the schedule of a draft that is gone")
+	}
+	pat.shot("publish-question-gone")
+	theme.SetTheme(themes.Dark())
+	pat.shot("publish-question-gone-dark")
+	theme.SetTheme(themes.Light())
+	for who, r := range map[string]*rig{"Eli": eli, "Pat": pat} {
+		r.until(who+" to be told", func() bool { return strings.HasPrefix(r.notice(), "This draft is gone") })
+		r.action("Go to the published pages")
+		r.until(who+"'s published pages", func() bool { return r.p.ref == "" && r.p.active != "" })
+	}
+	s.draft = ""
+}
+
 // namesAFile has Eli name the file of a new page, in a folder that is not there yet.
 func (s *story) namesAFile() {
 	r := s.eli

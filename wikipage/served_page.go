@@ -27,14 +27,15 @@ const wikiPlugin = "wiki"
 // servedPage is the page of the plugin's in the dialog "wiki-served-dialog".
 type servedPage struct {
 	view  *servedpage.View
-	asked int      // counts the openings; only the last one shows
-	heard []func() // the page's own, after a change
+	draft files.Ref // that it is about
+	asked int       // counts the openings; only the last one shows
+	heard []func()  // the page's own, after a change
 }
 
 // closeServed closes the page of the plugin's, also one that is on its way.
 func (p *Page) closeServed() {
 	p.servedPage.asked++
-	p.servedPage.heard = nil
+	p.servedPage.heard, p.servedPage.draft = nil, ""
 	if p.servedPage.view != nil {
 		p.servedPage.view.Close()
 		p.servedPage.view = nil
@@ -54,7 +55,7 @@ var words = sync.OnceValue(func() *servedpage.Vocabulary {
 func (p *Page) loadServed(kind string, o servedpage.Options, show func(*servedpage.View)) {
 	w := p.wiki
 	own := o.Commands
-	o.Owner, o.Words, o.Commands, o.Confirm = wikiPlugin, words(), p.servedCommands(), p.servedQuestion
+	o.Owner, o.Words, o.Commands, o.Confirm = wikiPlugin, words(), p.servedCommands(), p.servedQuestion(draftOf(o.Params))
 	o.PickFile = servedhost.PickFile(p, p.post)
 	maps.Copy(o.Commands, own)
 	var view *servedpage.View // the last one shown
@@ -112,6 +113,7 @@ func (p *Page) openServed(kind string) {
 
 func (p *Page) openServedWith(kind string, params map[string]any) {
 	p.closeServed()
+	p.servedPage.draft = draftOf(params)
 	asked, w := p.servedPage.asked, p.wiki
 	subscribe := func(_ string, heard func()) func() {
 		p.servedPage.heard = append(p.servedPage.heard, heard)
@@ -143,8 +145,17 @@ func (p *Page) openServedWith(kind string, params map[string]any) {
 var servedWidths = map[string]dialogs.DialogMaxWidth{"": dialogs.DialogMaxWidthMD, "xs": dialogs.DialogMaxWidthXS, "sm": dialogs.DialogMaxWidthSM,
 	"md": dialogs.DialogMaxWidthMD, "lg": dialogs.DialogMaxWidthLG}
 
-func (p *Page) servedQuestion(q servedpage.Question, yes func()) {
-	p.askFirst(question{title: q.Title, body: q.Body, ok: q.OK, onOK: yes})
+// draftOf is the draft that a page with these parameters is about.
+func draftOf(params map[string]any) files.Ref {
+	ref, _ := params["draft"].(string)
+	return files.Ref(ref)
+}
+
+// servedQuestion asks what a page about draft has to ask.
+func (p *Page) servedQuestion(draft files.Ref) func(servedpage.Question, func()) {
+	return func(q servedpage.Question, yes func()) {
+		p.askFirst(question{title: q.Title, body: q.Body, draft: draft, ok: q.OK, onOK: yes})
+	}
 }
 
 // servedComparison draws what a version changed in the page in front.

@@ -401,7 +401,7 @@ func (p *Page) sign() {
 	ref := p.review.signRef
 	p.askFirst(question{title: "Sign " + count(len(pages), "page") + "?",
 		body: "As " + title + " you approve these pages as they are in this draft:\n" + b.String() + "\nYou are asked to sign in again to confirm that it is you.",
-		ok:   "Sign", onOK: func() { p.sendSignature(ref, title, pages) }})
+		ok:   "Sign", draft: ref, onOK: func() { p.sendSignature(ref, title, pages) }})
 }
 
 // sendSignature has the person sign in again and sends their signature with the
@@ -507,7 +507,7 @@ func (p *Page) withdraw() {
 	if len(mine) == 0 || p.review.signOld || p.review.signing {
 		return
 	}
-	p.askFirst(question{title: "Withdraw your signature?", body: "It is taken back from " + count(len(mine), "page") + ". You can sign again later.", ok: "Withdraw", onOK: func() {
+	p.askFirst(question{title: "Withdraw your signature?", body: "It is taken back from " + count(len(mine), "page") + ". You can sign again later.", draft: ref, ok: "Withdraw", onOK: func() {
 		left, failed := len(mine), ""
 		for _, file := range mine {
 			w.WithdrawSignature(ref, file, func(err error) {
@@ -528,7 +528,7 @@ func (p *Page) requestSignatures() {
 	if p.review.signOld || p.review.signing {
 		return
 	}
-	p.askFirst(question{title: "Ask for signatures?", body: "Everybody who still has to sign gets an email. Changing a page afterwards ends the signatures on it.", ok: "Ask", onOK: func() {
+	p.askFirst(question{title: "Ask for signatures?", body: "Everybody who still has to sign gets an email. Changing a page afterwards ends the signatures on it.", draft: ref, ok: "Ask", onOK: func() {
 		w.RequestSignatures(ref, func(failed []string, err error) {
 			if p.wiki != w || p.review.signRef != ref {
 				return

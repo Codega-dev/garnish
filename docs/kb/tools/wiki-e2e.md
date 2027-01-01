@@ -42,7 +42,8 @@ by `OMNI_E2E_DATABASE_URL`; its default is a local one.
    answered by a model that is made up, once omni's search plugin is there, and Rita may
    not. Rita follows links to files that are no pages.
    Eli deletes a page and has it back. Eli discards a draft that Emma is in, and Emma
-   opens another. Eli names the file of a new page.
+   opens another. Pat has the Publish dialog of a scheduled draft open while it is published
+   elsewhere. Eli names the file of a new page.
    Eli names Emma in a comment.
    At the end the wiki gets a second language and a guide, which a reader switches
    between, follows and prints, and a second repository, which somebody who may read

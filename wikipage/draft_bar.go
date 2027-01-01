@@ -216,6 +216,9 @@ func (p *Page) notice() *notice {
 	if n := p.lostRepo(); n != nil {
 		return n
 	}
+	if p.draftGone() { // no other is worth doing something about then
+		return p.goneNotice()
+	}
 	if p.missing != nil {
 		return p.missing
 	}
@@ -224,9 +227,6 @@ func (p *Page) notice() *notice {
 	}
 	if n := p.pictureNotice(); n != nil {
 		return n
-	}
-	if p.draftGone() {
-		return p.goneNotice()
 	}
 	if p.general != nil {
 		return p.general

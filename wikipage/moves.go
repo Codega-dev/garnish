@@ -250,7 +250,7 @@ func (p *Page) askAboutLinks(c *change, links []wikifs.InboundLink) {
 		}
 		b.WriteString("• “" + l.Text + "” on " + p.PageTitle(l.From) + "\n")
 	}
-	q := question{title: "Change " + count(len(links), "link") + " too?", ok: "Move and change the links"}
+	q := question{title: "Change " + count(len(links), "link") + " too?", draft: p.ref, ok: "Move and change the links"}
 	q.body = "Other pages link to " + c.what + ":\n" + b.String() + "\nMoving it changes these links in the same save."
 	if c.verb == "delete" {
 		q.title, q.ok = "Remove "+count(len(links), "link")+" too?", "Delete and remove the links"

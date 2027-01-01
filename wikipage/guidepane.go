@@ -491,7 +491,7 @@ func (g *GuidePane) remove() {
 	}
 	g.page.askFirst(question{title: "Take out the section “" + n.Name + "”?",
 		body: "It has pages in it. They stay in the wiki either way. Keep them in the guide, one level up, or take them out too?",
-		ok:   "Keep them", onOK: drop(true), other: "Take out all", onOther: drop(false)})
+		ok:   "Keep them", draft: g.page.ref, onOK: drop(true), other: "Take out all", onOther: drop(false)})
 }
 
 // still reports whether the outline is the one the person was asked about, and says so when
