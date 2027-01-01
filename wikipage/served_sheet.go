@@ -35,8 +35,7 @@ func (v *SearchView) runSheet() {
 	w, asked := p.wiki, s.asked+1
 	*s = servedSheet{wiki: w, asked: asked}
 	v.sync()
-	_, lang := w.Languages()
-	p.loadServed("answer_sheet", servedpage.Options{Params: map[string]any{"lang": lang}, Commands: servedpage.Commands{
+	p.loadServed("answer_sheet", servedpage.Options{Params: map[string]any{"lang": p.servedLanguage()}, Commands: servedpage.Commands{
 		"close": func(servedpage.Args) { v.showSheet(false) },
 	}}, func(view *servedpage.View) {
 		if v.sheet.asked != asked || p.wiki != w {

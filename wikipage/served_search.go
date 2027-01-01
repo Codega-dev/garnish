@@ -47,8 +47,7 @@ func (v *SearchView) runServed(ask searchAsk) {
 	w, asked := p.wiki, s.asked+1
 	*s = servedSearch{wiki: w, state: listLoading, asked: asked}
 	v.sync()
-	_, lang := w.Languages()
-	p.loadServed("search", servedpage.Options{Params: map[string]any{"lang": lang}, Slots: p.servedSlots(), Commands: servedpage.Commands{
+	p.loadServed("search", servedpage.Options{Params: map[string]any{"lang": p.servedLanguage()}, Slots: p.servedSlots(), Commands: servedpage.Commands{
 		"searched": v.searched,
 		"answers":  func(servedpage.Args) { v.showSheet(true) },
 		"close":    func(servedpage.Args) { v.back() },

@@ -62,6 +62,13 @@ func (p *Page) languages() ([]wikifs.Language, string) {
 // with one language, or before its pages are listed.
 func (p *Page) Languages() ([]wikifs.Language, string) { return p.languages() }
 
+// servedLanguage is the language that the plugin's pages are asked for: the one shown, or
+// until the pages are listed the one wanted, of which the plugin knows what to make.
+func (p *Page) servedLanguage() string {
+	_, lang := p.languages()
+	return cmp.Or(lang, p.wantedLanguage())
+}
+
 // frontPage is where the front page of the language shown is, or would be: a link in it
 // is one from the root.
 func (p *Page) frontPage() string { return path.Join(p.wiki.HomeFolder(), "_index.md") }
