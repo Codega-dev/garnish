@@ -114,12 +114,16 @@ func (p *Page) checkDraft() {
 	if p.ref == "" || !p.draftsIn || p.draftsErr != nil || p.created[p.ref] || p.draftRow(p.ref) != nil {
 		return
 	}
-	text := "This draft is gone: somebody published or discarded it."
-	if p.unsavedText() {
-		text += " Your unsaved text is still in its tabs, so copy what you need before you leave."
-	}
-	p.general = &notice{severity: inputs.NoticeWarning, text: text,
+	p.general = &notice{severity: inputs.NoticeWarning, text: "This draft is gone: somebody published or discarded it." + p.keepsText(),
 		actions: []noticeAction{{"Go to the published pages", func() { p.OpenDraft("") }}}}
+}
+
+// keepsText says, behind why the tabs can be saved no more, that they hold unsaved text.
+func (p *Page) keepsText() string {
+	if !p.unsavedText() {
+		return ""
+	}
+	return " Your unsaved text is still in its tabs, so copy what you need before you leave."
 }
 
 // OpenDraft shows a draft, or with "" the published pages, after asking about

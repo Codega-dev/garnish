@@ -278,8 +278,8 @@ page asks for them with `wiki.repos` (`repos.go`) and shows one at a time:
 
 - **The picker** above the list of pages names the repository and offers the others the
   person may read. With one there is no picker, and a server from before `wiki.repos` has
-  one. Somebody who loses the right to the one that is open stays there, and the picker
-  names none until they pick.
+  one. Somebody who loses the right to the one that is open stays there, with what they
+  typed. The bar says so and leads to one that is left (`lostRepo`).
 - **Switching** asks about unsaved text first, leaves the draft and the tabs behind, and
   opens the front page of the other. What a person may do, the languages, the drafts and
   the co-editing are the other's from then on. The conversation with "Ask the wiki" stays.

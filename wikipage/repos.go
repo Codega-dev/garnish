@@ -30,12 +30,14 @@ const firstRepoPick = "\x00first"
 //
 // **invariant:** list has the repositories the person may read, as the server last said;
 // it is empty until then and for a server that knows of one only.
+// **invariant:** lost is the repository shown, and not in list.
 type reposState struct {
 	list   []wikifs.Repo
-	in     bool   // the server has answered
-	name   string // the repository shown, "" for the first
-	asked  func() // what waits for the answer: the last address or link to open
-	heard  string // the group whose events listen asked for
+	lost   *wikifs.Repo // the one shown, when the person may not read it any more
+	in     bool         // the server has answered
+	name   string       // the repository shown, "" for the first
+	asked  func()       // what waits for the answer: the last address or link to open
+	heard  string       // the group whose events listen asked for
 	picker *RepoPicker
 
 	counts   map[string]int            // drafts of each, as last counted
@@ -69,13 +71,49 @@ func (p *Page) OpenRepo(name string) {
 	}, p.syncRepos)
 }
 
+// shownRepos are the repositories to choose from: those the person may read, and the one
+// that is shown also when they may not any more.
+func (p *Page) shownRepos() []wikifs.Repo {
+	if p.repos.lost == nil {
+		return p.repos.list
+	}
+	return append(slices.Clone(p.repos.list), *p.repos.lost)
+}
+
 func (p *Page) repoRow(name string) *wikifs.Repo {
-	for i := range p.repos.list {
-		if p.repos.list[i].Name == name {
-			return &p.repos.list[i]
+	list := p.shownRepos()
+	for i := range list {
+		if list[i].Name == name {
+			return &list[i]
 		}
 	}
 	return nil
+}
+
+// takeRepos takes the server's answer to which repositories there are. The one that is
+// shown stays, with what is typed in it, when it is not among them any more.
+func (p *Page) takeRepos(list []wikifs.Repo) {
+	shown, was := p.repoRow(p.repos.name), p.repos.lost
+	p.repos.list, p.repos.lost = list, nil
+	if shown != nil && p.repoRow(p.repos.name) == nil {
+		p.repos.lost = shown
+	}
+	if p.repos.lost != was {
+		p.sync() // lostRepo
+	}
+}
+
+// lostRepo says that the person may not read the repository shown any more, nil when they
+// may. Every call to the server fails then, and none of those failures says why.
+func (p *Page) lostRepo() *notice {
+	if p.repos.lost == nil {
+		return nil
+	}
+	n := &notice{severity: inputs.NoticeWarning, text: "You may no longer read “" + p.repos.lost.Title + "”, or it is gone." + p.keepsText()}
+	if home := p.repoRow(p.homeRepo()); home != nil && home.Name != p.repos.name {
+		n.actions = []noticeAction{{"Go to “" + home.Title + "”", func() { p.OpenRepo(home.Name) }}}
+	}
+	return n
 }
 
 // repoGroup is the group of the repository shown, "" for a wiki without groups.
@@ -121,7 +159,7 @@ func (p *Page) loadRepos() {
 		first := !p.repos.in
 		p.repos.in = true
 		if err == nil {
-			p.repos.list = list
+			p.takeRepos(list)
 		}
 		home := p.homeRepo()
 		if first && home != p.repos.name {
@@ -147,7 +185,7 @@ func (p *Page) loadRepos() {
 // homeRepo is the repository of an address that names none: the first, or for a person
 // who may not read that one the first they may.
 func (p *Page) homeRepo() string {
-	if len(p.repos.list) == 0 || p.repoRow("") != nil {
+	if len(p.repos.list) == 0 || slices.ContainsFunc(p.repos.list, func(r wikifs.Repo) bool { return r.Name == "" }) {
 		return ""
 	}
 	return p.repos.list[0].Name
@@ -236,7 +274,7 @@ func (p *Page) openInRepo(href string) bool {
 
 // syncRepos shows the choice of repositories.
 func (p *Page) syncRepos() {
-	several := len(p.repos.list) > 1
+	several := len(p.shownRepos()) > 1
 	p.docs.ExplorerHeader().SetVisible(several)
 	p.syncRepoTabs()
 	p.search.syncRepos()
@@ -246,11 +284,11 @@ func (p *Page) syncRepos() {
 	p.offerRepos(p.repos.picker.pick)
 }
 
-// offerRepos has pick show the repositories, and the one that is shown as the choice. One
-// that the person may not read any more is no choice, and then none is made.
+// offerRepos has pick show the repositories, and the one that is shown as the choice.
 func (p *Page) offerRepos(pick *inputs.ComboBox) {
-	options := make([]inputs.ComboOption, len(p.repos.list))
-	for i, r := range p.repos.list {
+	list := p.shownRepos()
+	options := make([]inputs.ComboOption, len(list))
+	for i, r := range list {
 		options[i] = inputs.ComboOption{Value: r.Name, Label: r.Title, Detail: r.Description}
 		if r.Name == "" {
 			options[i].Value = firstRepoPick
@@ -270,7 +308,7 @@ func pickedRepo(pick *inputs.ComboBox) string {
 // searchRepos is the choice of the repository to search, for the plugin's page; nil in a
 // wiki with one.
 func (p *Page) searchRepos() core.Widget {
-	if len(p.repos.list) < 2 {
+	if len(p.shownRepos()) < 2 {
 		return nil
 	}
 	return newSearchRepoPick(p)
@@ -300,15 +338,16 @@ func (p *Page) searchRepo(name string) {
 // drafts it has.
 func (p *Page) syncRepoTabs() {
 	tabs := p.lookup("wiki-drafts-repos").(*inputs.TabView)
-	tabs.SetVisible(len(p.repos.list) > 1)
+	list := p.shownRepos()
+	tabs.SetVisible(len(list) > 1)
 	p.lookup("wiki-drafts-rule").Base().SetVisible(!tabs.IsVisible()) // the tabs have a line of their own
 	if !tabs.IsVisible() {
 		return
 	}
 	p.repos.syncing = true
 	defer func() { p.repos.syncing = false }()
-	titles := make([]string, len(p.repos.list))
-	for i, r := range p.repos.list {
+	titles := make([]string, len(list))
+	for i, r := range list {
 		titles[i] = r.Title
 	}
 	if p.repos.tabs == nil {
@@ -318,7 +357,7 @@ func (p *Page) syncRepoTabs() {
 	if !slices.Equal(titles, p.repos.tabs.All()) {
 		p.repos.tabs.SetAll(titles)
 	}
-	for i, r := range p.repos.list {
+	for i, r := range list {
 		n := p.repos.counts[r.Name]
 		shown := r.Name == p.repos.name
 		if shown && p.draftsIn {
@@ -337,10 +376,11 @@ func (p *Page) syncRepoTabs() {
 // draftsRepoPicked shows the drafts of another repository, in the place of these. Until it
 // does, if it does, the tabs say which one is open still.
 func (p *Page) draftsRepoPicked(i int) {
-	if p.repos.syncing || i < 0 || i >= len(p.repos.list) || p.repos.list[i].Name == p.repos.name {
+	list := p.shownRepos()
+	if p.repos.syncing || i < 0 || i >= len(list) || list[i].Name == p.repos.name {
 		return
 	}
-	name := p.repos.list[i].Name
+	name := list[i].Name
 	p.syncRepoTabs()
 	p.guard(func() {
 		p.changeRepo(name)

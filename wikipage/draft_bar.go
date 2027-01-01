@@ -213,6 +213,9 @@ func offer(pick *inputs.ComboBox, options []inputs.ComboOption, value string) {
 
 // notice is the message that matters most now.
 func (p *Page) notice() *notice {
+	if n := p.lostRepo(); n != nil {
+		return n
+	}
 	if p.missing != nil {
 		return p.missing
 	}

@@ -389,7 +389,7 @@ func (p *Page) connect(b Binding) {
 // where the wiki changes. Open tabs close without a question, as in useRef.
 func (p *Page) useRepo(name string) {
 	p.dropSigning()
-	p.repos.name, p.general = name, nil
+	p.repos.name, p.repos.lost, p.general = name, nil, nil
 	p.wiki = wikifs.New(p.bind.Endpoint, p.bind.Token)
 	p.leaveServed()
 	p.wiki.SetRepo(name)

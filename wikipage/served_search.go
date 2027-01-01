@@ -88,7 +88,7 @@ func (v *SearchView) fillServed() {
 		in = append(in, unlistedScope)
 	}
 	row["in"] = in
-	v.served.repos = len(v.page.repos.list) > 1
+	v.served.repos = len(v.page.shownRepos()) > 1
 	row["repositories"] = v.served.repos // the page has the slot for the choice then
 	v.served.shown = v.ask
 	v.served.view.SetRow(row)
@@ -100,7 +100,7 @@ func (v *SearchView) syncRepos() {
 	if v.served.state != listServed {
 		return
 	}
-	if v.served.repos != (len(v.page.repos.list) > 1) {
+	if v.served.repos != (len(v.page.shownRepos()) > 1) {
 		in, typed := firstField(v.served.view), ""
 		if in != nil {
 			typed = in.Text()

@@ -299,7 +299,7 @@ func TestOnlyTheSecondRepository(t *testing.T) {
 }
 
 // Somebody loses the right to the repository that is open. Nobody picked another one: the
-// page stays, with what is typed, the picker names none, and each that is left can be picked.
+// page stays, with what is typed, and says so, and each that is left can be picked.
 func TestARepositoryThatMayNoLongerBeRead(t *testing.T) {
 	var y *wikifake.Server
 	srv := yard(func(s *wikifake.Server) { y = s })
@@ -316,17 +316,64 @@ func TestARepositoryThatMayNoLongerBeRead(t *testing.T) {
 	r.srv.With(func() { y.Access = map[string]any{"read": false, "edit": false, "publish": false} })
 	r.p.refresh()
 	r.until("the repositories that are left", func() bool { return len(r.p.Repos()) == 2 })
-	if r.p.Repo() != "yard" || pick.Value() != "" || r.isOpen("wiki-ask-dialog") {
-		t.Errorf("in %q, picked %q, asks: %v", r.p.Repo(), pick.Value(), r.isOpen("wiki-ask-dialog"))
+	if got := pick.Options()[pick.Selected]; r.p.Repo() != "yard" || got != "The yard" || r.isOpen("wiki-ask-dialog") {
+		t.Errorf("in %q, picked %q, asks: %v", r.p.Repo(), got, r.isOpen("wiki-ask-dialog"))
+	}
+	contains(t, "notice", r.notice(), "You may no longer read “The yard”", "unsaved text is still in its tabs")
+	if got := r.p.repoGroup(); got != "g-yard" {
+		t.Errorf("its channels are those of %q", got)
 	}
 	contains(t, "text", r.ed().Source(), "mine ")
 	r.pickOption(pick, "Wiki")
 	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
 	r.press("wiki-ask-other")
 	r.until("the first repository", func() bool { return r.p.Repo() == "" && r.p.active != "" })
-	if pick.Value() != firstRepoPick {
-		t.Errorf("picked %q", pick.Value())
+	if pick.Value() != firstRepoPick || slices.Contains(pick.Options(), "The yard") || r.notice() != "" {
+		t.Errorf("picked %q of %q, notice %q", pick.Value(), pick.Options(), r.notice())
 	}
+}
+
+// With one left there is still a way to it, from the page and from the list of drafts, and
+// who gets the right back is told no more.
+func TestTheOnlyRepositoryThatIsLeft(t *testing.T) {
+	var y *wikifake.Server
+	r := open(t, setup{srv: yard(func(s *wikifake.Server) { y = s })})
+	r.until("the choice", func() bool { return r.visible("wiki-repo-pick") })
+	may := func(read bool) {
+		r.srv.With(func() { y.Access = map[string]any{"read": read, "edit": read, "publish": read} })
+		r.p.refresh()
+		r.until("the answer", func() bool { return (r.p.repos.lost == nil) == read })
+	}
+	lose := func() {
+		r.pickOption(r.p.repos.picker.pick, "The yard")
+		r.until("the yard", func() bool { return r.p.Repo() == "yard" && r.p.active != "" })
+		may(false)
+		contains(t, "notice", r.notice(), "You may no longer read “The yard”")
+	}
+	lose()
+	may(true)
+	if n := r.notice(); strings.Contains(n, "no longer") {
+		t.Errorf("still says %q", n)
+	}
+	may(false)
+	r.action("Go to “Wiki”")
+	r.until("the first repository", func() bool { return r.p.Repo() == "" && r.p.active != "" })
+	if r.visible("wiki-repo-pick") {
+		t.Error("there is a choice of one")
+	}
+
+	may(true)
+	r.until("the choice", func() bool { return r.visible("wiki-repo-pick") })
+	lose()
+	r.p.OpenDrafts()
+	tabs := r.widget("wiki-drafts-repos").(*inputs.TabView)
+	r.still(tabs)
+	if got := r.tabs(); tabs.Active() != 1 || !strings.Contains(got[1], "The yard") {
+		t.Errorf("the tabs say %q", got)
+	}
+	b := tabs.HeaderButton(0).Bounds()
+	r.clickAt(b.X+b.W/2, b.Y+b.H/2)
+	r.until("the first repository's drafts", func() bool { return r.p.Repo() == "" && r.p.DraftsShown() })
 }
 
 // Unsaved text is asked about before another repository shows, and staying changes
