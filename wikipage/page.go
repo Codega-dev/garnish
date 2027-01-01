@@ -941,6 +941,7 @@ func (p *Page) configureExplorer(fe *files.FileExplorer) {
 	fe.OnRename = p.renameEntry
 	fe.OnMove = p.moveEntries
 	fe.OnDelete = p.deleteEntries
+	fe.DeleteQuestion = p.deleteQuestion
 	if p.opts.ConfigureExplorer != nil {
 		p.opts.ConfigureExplorer(fe)
 	}

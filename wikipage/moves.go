@@ -88,6 +88,21 @@ func (p *Page) relocate(rows []files.FileEntry, to func(files.FileEntry) string)
 	})
 }
 
+// deleteQuestion is what the explorer asks before it deletes rows from the draft. What is
+// published can be restored, without what the draft changed in it, as long as there is the
+// draft. "" leaves the explorer's own question, that it cannot be undone: for pages that are
+// only in the draft. It is short, as the explorer has one line for it.
+func (p *Page) deleteQuestion(rows []files.FileEntry) string {
+	lost := func(e files.FileEntry) bool {
+		file, ok := p.wiki.RowPage(e, p.ref)
+		return ok && !e.IsDir && p.wiki.OnlyInDraft(p.ref, file)
+	}
+	if !slices.ContainsFunc(rows, func(e files.FileEntry) bool { return !lost(e) }) {
+		return ""
+	}
+	return "Delete " + count(len(rows), "item") + "? Only what is published can be restored."
+}
+
 // deleteEntries is the explorer's Delete, already confirmed there.
 func (p *Page) deleteEntries(rows []files.FileEntry) error {
 	es, ok := p.pagesOf(rows)

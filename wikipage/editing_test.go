@@ -519,6 +519,35 @@ func TestADeletedPageCanBeRestored(t *testing.T) {
 	}
 }
 
+// The question before a delete says that it cannot be undone only where that is so.
+func TestTheQuestionBeforeADelete(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Put("d1", "new.md", doc("New", "x")) }})
+	r.draft("d1")
+	r.page("/guides/setup.md")
+	fe := r.p.docs.Explorer()
+	about, added, folder := entry("/about.md", "About us", false), entry("/new.md", "New", false), entry("/guides", "Guides", true)
+	const can = "? Only what is published can be restored."
+	for _, c := range []struct {
+		name string
+		rows []files.FileEntry
+		want string
+	}{
+		{"a published page", []files.FileEntry{about}, "Delete 1 item" + can},
+		{"a page of the draft", []files.FileEntry{added}, ""},
+		{"both", []files.FileEntry{about, added}, "Delete 2 items" + can},
+		{"a folder", []files.FileEntry{folder}, "Delete 1 item" + can},
+		{"a file that is no page", []files.FileEntry{entry("/prices.csv", "prices.csv", false)}, "Delete 1 item" + can},
+	} {
+		if got := fe.DeleteQuestion(c.rows); got != c.want {
+			t.Errorf("%s: asks %q, want %q", c.name, got, c.want)
+		}
+	}
+	r.p.wiki.SetLanguage("de") // the lists are out of date from now on
+	if got := fe.DeleteQuestion([]files.FileEntry{added}); got != "Delete 1 item"+can {
+		t.Errorf("not knowing what is published it asks %q", got)
+	}
+}
+
 // In a wiki with languages a link names a page without the language's folder, and finds the
 // one that the draft deletes too.
 func TestADeletedPageOfALanguage(t *testing.T) {

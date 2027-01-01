@@ -517,6 +517,8 @@ opens no such session. Without the grant drafts are edited alone.
 - **A page that the draft deletes** says so in its place, right after and at its address
   later, with Restore, which brings it back as it is published. Links to it that were taken
   out with it stay out. The old address of a page that only moved leads to where it is now.
+  The question before a delete says that only what is published can be restored, and of a
+  page that is only in the draft that it cannot be undone.
 - **Rename, move and delete** list the links into the page and change them in the
   same save. A signed page, or one whose images lie beside it, does not move.
 

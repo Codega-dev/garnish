@@ -508,6 +508,23 @@ func (w *WikiFS) CachedPages(ref files.Ref) ([]Page, bool) {
 	return nil, false
 }
 
+// OnlyInDraft reports whether the page at p is in the draft ref and not published. It asks
+// nothing of the server: false too while one of the two lists is not loaded or out of date.
+func (w *WikiFS) OnlyInDraft(ref files.Ref, p string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	in := func(ref files.Ref) (in, known bool) {
+		st := w.trees[ref]
+		if st == nil || !st.fresh {
+			return false, false
+		}
+		return slices.ContainsFunc(st.tree.pages, func(pg Page) bool { return pg.Path == cleanPath(p) }), true
+	}
+	published, known := in("")
+	draft, _ := in(ref)
+	return draft && known && !published
+}
+
 // LoadPages is CachedPages after fetching the tree if it is out of date.
 func (w *WikiFS) LoadPages(ref files.Ref, done func([]Page, error)) {
 	w.loadTree(ref, func(t *wikiTree, err error) {
