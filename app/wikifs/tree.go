@@ -508,21 +508,23 @@ func (w *WikiFS) CachedPages(ref files.Ref) ([]Page, bool) {
 	return nil, false
 }
 
-// OnlyInDraft reports whether the page at p is in the draft ref and not published. It asks
-// nothing of the server: false too while one of the two lists is not loaded or out of date.
+// OnlyInDraft reports whether the page at p is new in the draft ref: it is not published, and
+// was not moved there either. It asks nothing of the server, and is false when that is not
+// known: while one of the two lists is not loaded or out of date, and while a published page
+// is gone from the draft, which may be at p now.
 func (w *WikiFS) OnlyInDraft(ref files.Ref, p string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	in := func(ref files.Ref) (in, known bool) {
-		st := w.trees[ref]
-		if st == nil || !st.fresh {
-			return false, false
-		}
-		return slices.ContainsFunc(st.tree.pages, func(pg Page) bool { return pg.Path == cleanPath(p) }), true
+	published, draft := w.trees[""], w.trees[ref]
+	if published == nil || !published.fresh || draft == nil || !draft.fresh {
+		return false
 	}
-	published, known := in("")
-	draft, _ := in(ref)
-	return draft && known && !published
+	in := make(map[string]bool, len(draft.tree.pages))
+	for _, pg := range draft.tree.pages {
+		in[pg.Path] = true
+	}
+	p = cleanPath(p)
+	return in[p] && !slices.ContainsFunc(published.tree.pages, func(pg Page) bool { return pg.Path == p || !in[pg.Path] })
 }
 
 // LoadPages is CachedPages after fetching the tree if it is out of date.

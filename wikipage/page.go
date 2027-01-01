@@ -942,7 +942,7 @@ func (p *Page) configureExplorer(fe *files.FileExplorer) {
 	fe.OnRename = p.renameEntry
 	fe.OnMove = p.moveEntries
 	fe.OnDelete = p.deleteEntries
-	fe.DeleteQuestion = p.deleteQuestion
+	fe.DeleteQuestion, fe.DeleteWarnings = p.deleteQuestion, p.deleteWarnings
 	if p.opts.ConfigureExplorer != nil {
 		p.opts.ConfigureExplorer(fe)
 	}

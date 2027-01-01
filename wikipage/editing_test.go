@@ -18,6 +18,8 @@ import (
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/overlay"
+	"github.com/ricochet2200/glimmer/render"
 )
 
 // Findings of the server appear as you type, with a fix that works, and an
@@ -526,6 +528,9 @@ func TestTheQuestionBeforeADelete(t *testing.T) {
 	r.page("/guides/setup.md")
 	fe := r.p.docs.Explorer()
 	about, added, folder := entry("/about.md", "About us", false), entry("/new.md", "New", false), entry("/guides", "Guides", true)
+	asks := func(rows ...files.FileEntry) string {
+		return strings.Join(append([]string{fe.DeleteQuestion(rows)}, fe.DeleteWarnings(rows)...), " ")
+	}
 	const can = "? Only what is published can be restored."
 	for _, c := range []struct {
 		name string
@@ -538,13 +543,54 @@ func TestTheQuestionBeforeADelete(t *testing.T) {
 		{"a folder", []files.FileEntry{folder}, "Delete 1 item" + can},
 		{"a file that is no page", []files.FileEntry{entry("/prices.csv", "prices.csv", false)}, "Delete 1 item" + can},
 	} {
-		if got := fe.DeleteQuestion(c.rows); got != c.want {
+		if got := asks(c.rows...); got != c.want {
 			t.Errorf("%s: asks %q, want %q", c.name, got, c.want)
 		}
 	}
+
+	// A page that moved has its published text back at its old address.
+	_ = r.p.renameEntry(entry("/guides/tools.md", "Tools", false), "kit")
+	r.until("the move", func() bool { rows := r.rowsOf("Tools"); return len(rows) == 1 && rows[0].Path == "/guides/kit.md" })
+	if got := asks(r.rowsOf("Tools")...); got != "Delete 1 item"+can {
+		t.Errorf("of a page that moved it asks %q", got)
+	}
+
 	r.p.wiki.SetLanguage("de") // the lists are out of date from now on
-	if got := fe.DeleteQuestion([]files.FileEntry{added}); got != "Delete 1 item"+can {
+	if got := asks(added); got != "Delete 1 item"+can {
 		t.Errorf("not knowing what is published it asks %q", got)
+	}
+}
+
+// The whole question is read on the narrowest phone.
+func TestTheQuestionBeforeADelete_OnAPhone(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.w, r.h = 320, 640
+	r.until("the narrow bar", func() bool { return r.visible("wiki-show-pages") })
+	r.press("wiki-show-pages")
+	fe := r.p.docs.Explorer()
+	r.until("the pages", func() bool { return len(r.rowsOf("About us")) == 1 })
+	r.p.focus(fe)
+	for _, n := range fe.VisibleNodes() {
+		if n.Label == "About us" {
+			fe.Tree.Select(n)
+		}
+	}
+	r.key(core.KeyDelete)
+	r.frame()
+	for _, part := range []string{"Head", "Warn0"} {
+		var l *inputs.Label
+		for _, w := range overlay.Widgets() {
+			if at, ok := core.FindByID(w, fe.ID()+".delete"+part).(*inputs.Label); ok {
+				l = at
+			}
+		}
+		if l == nil {
+			t.Fatalf("there is no %s", part)
+		}
+		if need := l.Measure(render.Constraints{MaxW: 2000, MaxH: 100}).W; l.Bounds().W < need || l.Bounds().Right() > r.w {
+			t.Errorf("%q is at %v and needs %d points", l.Text, l.Bounds(), need)
+		}
 	}
 }
 

@@ -88,19 +88,31 @@ func (p *Page) relocate(rows []files.FileEntry, to func(files.FileEntry) string)
 	})
 }
 
-// deleteQuestion is what the explorer asks before it deletes rows from the draft. What is
-// published can be restored, without what the draft changed in it, as long as there is the
-// draft. "" leaves the explorer's own question, that it cannot be undone: for pages that are
-// only in the draft. It is short, as the explorer has one line for it.
+// deleteQuestion is what the explorer asks before it deletes rows from the draft. "" leaves
+// its own question, that it cannot be undone: for pages that are only in the draft.
 func (p *Page) deleteQuestion(rows []files.FileEntry) string {
-	lost := func(e files.FileEntry) bool {
-		file, ok := p.wiki.RowPage(e, p.ref)
-		return ok && !e.IsDir && p.wiki.OnlyInDraft(p.ref, file)
-	}
-	if !slices.ContainsFunc(rows, func(e files.FileEntry) bool { return !lost(e) }) {
+	if p.onlyInDraft(rows) {
 		return ""
 	}
-	return "Delete " + count(len(rows), "item") + "? Only what is published can be restored."
+	return "Delete " + count(len(rows), "item") + "?"
+}
+
+// deleteWarnings says what of the rows can be restored, as long as there is the draft: what is
+// published, without what the draft changed in it. It is a line of its own, as the explorer
+// cuts a long one.
+func (p *Page) deleteWarnings(rows []files.FileEntry) []string {
+	if p.onlyInDraft(rows) {
+		return nil
+	}
+	return []string{"Only what is published can be restored."}
+}
+
+// onlyInDraft reports whether all rows are pages that are only in the draft.
+func (p *Page) onlyInDraft(rows []files.FileEntry) bool {
+	return !slices.ContainsFunc(rows, func(e files.FileEntry) bool {
+		file, ok := p.wiki.RowPage(e, p.ref)
+		return !ok || e.IsDir || !p.wiki.OnlyInDraft(p.ref, file)
+	})
 }
 
 // deleteEntries is the explorer's Delete, already confirmed there.
