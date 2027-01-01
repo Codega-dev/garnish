@@ -375,7 +375,7 @@ func TestNewFile(t *testing.T) {
 			t.Errorf("%q in %s: %s, want %s", c.name, c.folder, got, c.want)
 		}
 	}
-	for _, name := range []string{".md", "../x", "a/../b", "..", ".x", "a//b", "/a", "a/", `a\b`, "C:x", "a?", "a#b", "50%", "con", "aux.txt", "x.", " a/b", "a\x00", "a\nb", strings.Repeat("a", 300)} {
+	for _, name := range []string{".md", "../x", "a/../b", "..", ".x", "a//b", "/a", "a/", `a\b`, "C:x", "a?", "a#b", "50%", "con", "aux.txt", "x.", " a/b", "setup.md/x", "a/TALK.SS/x", "a\x00", "a\nb", strings.Repeat("a", 300)} {
 		if got, err := newFile("/guides", name, false, false, pages); err == nil {
 			t.Errorf("%q makes %q", name, got)
 		}

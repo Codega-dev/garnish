@@ -197,7 +197,7 @@ func (p *Page) createPage() {
 		return
 	}
 	asFolder := p.lookup("wiki-new-folder").(*inputs.Checkbox).Checked()
-	view, ok := p.view, p.button("wiki-new-ok")
+	view, into, ok := p.view, p.creates, p.button("wiki-new-ok")
 	ok.SetEnabled(false)
 	end := func(err error) bool {
 		if p.view != view {
@@ -220,7 +220,7 @@ func (p *Page) createPage() {
 		if !end(err) {
 			return
 		}
-		folder := listedFolder(p.creates, pages)
+		folder := listedFolder(into, pages)
 		ask := func(done func(string, error)) { p.wiki.NewPagePath(p.ref, folder, title, asFolder, done) }
 		switch {
 		case name != "":
@@ -270,8 +270,10 @@ func newFile(folder, name string, asFolder, deck bool, pages []wikifs.Page) (str
 			break
 		}
 	}
-	for seg := range strings.SplitSeq(name, "/") {
-		if seg == "" || seg != savefile.Name(seg) || strings.ContainsAny(seg, "#%") {
+	segs := strings.Split(name, "/")
+	for i, seg := range segs {
+		page := i < len(segs)-1 && strings.HasSuffix(strings.ToLower(seg), wikifs.Ext(strings.ToLower(seg))) // a page holds no others
+		if page || seg == "" || seg != savefile.Name(seg) || strings.ContainsAny(seg, "#%") {
 			return "", errors.New("“" + name + "” is no name for a page")
 		}
 	}
