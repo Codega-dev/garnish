@@ -336,7 +336,9 @@ one or several of three ways, each with its own results:
 | By title | a part of a title or an address | nothing |
 
 The page offers what the person may use (`wiki.search.options`) and no more. The ways somebody chose are remembered. In a wiki with guide files a second
-choice keeps the search to some guides, or to the pages in none.
+choice keeps the search to some guides, or to the pages in none. In a wiki of several
+repositories the search is in the one that is shown, and another can be chosen in it: the
+same words are looked for there.
 
 When the server has a model, a search by meaning also gets an answer, with the places it
 rests on. The card says when an answer may be incomplete, and when the pages do not say:

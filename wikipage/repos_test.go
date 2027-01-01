@@ -1,6 +1,7 @@
 package wikipage
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -118,6 +119,115 @@ func TestPickARepository(t *testing.T) {
 	r.p.Forward()
 	r.p.Forward()
 	r.until("the cranes", func() bool { return r.p.Repo() == "yard" && r.p.active == "/cranes.md" })
+}
+
+// searchOfRepos serves a search page that has the slot for the choice of a repository, in s
+// and in the yard, which it answers. It finds the page that href gives for a repository's
+// name, by its address in there.
+func searchOfRepos(s *wikifake.Server, href map[string]string) (y *wikifake.Server) {
+	page := strings.NewReplacer(
+		`	by_word :=`, `	where := inputs.NewContainer("where")
+	where.SetVisible(false)
+	search.AddChild(where)
+	by_word :=`,
+		`"Records": [{"Fields": [`, `"Slots": [{"Target": "where", "Name": "repositories"}],
+  "Records": [{"Fields": [{"Target": "where", "Column": "repositories", "Property": "Visible"}, `).Replace(searchPage)
+	view := func(s *wikifake.Server) { s.Views = []map[string]string{{"kind": "search", "source": page}} }
+	view(s)
+	yard(view, func(s *wikifake.Server) { y = s })(s)
+	s.Answer = func(op string, req map[string]any) (int, any, bool) {
+		repo, _ := req["repo"].(string)
+		rows := []any{map[string]any{"key": "a", "label": "Found", "record": map[string]any{"href": href[repo]}}}
+		return http.StatusOK, map[string]any{"rows": rows}, op == "search.query"
+	}
+	return y
+}
+
+// searchChoice is the choice of a repository in the search, nil where none shows.
+func (r *rig) searchChoice() *inputs.ComboBox {
+	pick, _ := core.FindByID(r.p.search, "wiki-search-repo").(*inputs.ComboBox)
+	if pick == nil {
+		return nil
+	}
+	for w := core.Widget(pick); w != nil; w = w.Parent() {
+		if !w.Base().IsVisible() {
+			return nil
+		}
+	}
+	return pick
+}
+
+// chooseToSearch picks the repository called title in the search, with the pointer and keys.
+func (r *rig) chooseToSearch(title string) {
+	r.Helper()
+	pick := r.searchChoice()
+	r.still(pick)
+	b := pick.Bounds()
+	r.clickAt(b.X+b.W/2, b.Y+b.H/2)
+	at := slices.Index(r.dropped(), title)
+	if at < 0 {
+		r.Fatalf("%q is not among %q", title, r.dropped())
+	}
+	r.key(core.KeyHome)
+	for range at {
+		r.key(core.KeyArrowDown)
+	}
+	r.key(core.KeyEnter)
+}
+
+// The search is in the repository that is shown, and another one is chosen in it: the same
+// words are looked for there, under an address of their own, and what is found opens there.
+func TestSearchInAnotherRepository(t *testing.T) {
+	h := history(t, "")
+	srv := func(s *wikifake.Server) { searchOfRepos(s, map[string]string{"": "/about/", "yard": "/cranes/"}) }
+	r := open(t, setup{srv: srv, opts: Options{Routes: &Routes{}}})
+	r.showing("/_index.md")
+	r.p.OpenSearch("rope")
+	r.until("the choice", func() bool { return r.searchChoice() != nil })
+	first := r.searchChoice()
+	if first.Value() != firstRepoPick {
+		t.Errorf("it starts with %q", first.Value())
+	}
+	core.FindByID(r.p.search, "find").(*inputs.TextInput).SetText("winch") // and not sent
+	r.chooseToSearch("The yard")
+	r.until("the search in the yard", func() bool { return r.p.Repo() == "yard" && r.searchChoice() != nil && r.searchChoice() != first })
+	r.until("the words there", func() bool {
+		calls := r.srv.Requests("search.query")
+		return len(calls) > 0 && calls[len(calls)-1].Body["repo"] == "yard" && calls[len(calls)-1].Body["query"] == "winch"
+	})
+	if r.searchChoice().Value() != "yard" || !strings.HasPrefix(h.url, "#/yard/?view=search&") || !strings.HasSuffix(h.url, "q=winch") {
+		t.Errorf("shows %q at %q", r.searchChoice().Value(), h.url)
+	}
+	found := core.FindByID(r.p.search, "found").(*inputs.Tree)
+	r.until("what is found", func() bool { return len(found.VisibleNodes()) == 1 })
+	r.row(found, "Found")
+	r.until("the page in the yard", func() bool { return r.p.Repo() == "yard" && r.p.active == "/cranes.md" })
+
+	r.p.OpenSearch("")
+	r.p.search.back()
+	r.until("the yard again", func() bool { return !r.p.SearchShown() && r.p.Repo() == "yard" })
+}
+
+// Who may read one repository is offered no choice in the search until there is another.
+func TestSearchInTheOnlyRepository(t *testing.T) {
+	var y *wikifake.Server
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		y = searchOfRepos(s, map[string]string{"": "/about/"})
+		y.Access = map[string]any{"read": false}
+	}})
+	r.showing("/_index.md")
+	r.p.OpenSearch("rope")
+	found := func() *inputs.Tree { in, _ := core.FindByID(r.p.search, "found").(*inputs.Tree); return in }
+	r.until("what is found", func() bool { return found() != nil && len(found().VisibleNodes()) == 1 })
+	if r.searchChoice() != nil || core.FindByID(r.p.search, "where").Base().IsVisible() {
+		t.Error("it offers a choice of one")
+	}
+	r.srv.With(func() { y.Access = map[string]any{"read": true} })
+	r.p.refresh()
+	r.until("the choice", func() bool { return r.searchChoice() != nil })
+	r.srv.With(func() { y.Access = map[string]any{"read": false} })
+	r.p.refresh()
+	r.until("no choice again", func() bool { return r.searchChoice() == nil })
 }
 
 // An address names the repository, for a page, a draft and the list of drafts, and a

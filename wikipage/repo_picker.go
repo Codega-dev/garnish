@@ -21,10 +21,4 @@ func newRepoPicker(p *Page) *RepoPicker {
 	return r
 }
 
-func (r *RepoPicker) picked() {
-	name := r.pick.Value()
-	if name == firstRepoPick {
-		name = ""
-	}
-	r.page.OpenRepo(name)
-}
+func (r *RepoPicker) picked() { r.page.OpenRepo(pickedRepo(r.pick)) }

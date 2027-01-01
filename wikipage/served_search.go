@@ -22,6 +22,7 @@ type servedSearch struct {
 	asked int            // counts the readings; only the last one shows
 	shown searchAsk      // what view was last given, or told of
 	caret bool           // the caret goes into the page once it is here
+	repos bool           // view was told that there are several repositories to choose from
 }
 
 // runServed shows ask in the plugin's page.
@@ -47,7 +48,7 @@ func (v *SearchView) runServed(ask searchAsk) {
 	*s = servedSearch{wiki: w, state: listLoading, asked: asked}
 	v.sync()
 	_, lang := w.Languages()
-	p.loadServed("search", servedpage.Options{Params: map[string]any{"lang": lang}, Commands: servedpage.Commands{
+	p.loadServed("search", servedpage.Options{Params: map[string]any{"lang": lang}, Slots: p.servedSlots(), Commands: servedpage.Commands{
 		"searched": v.searched,
 		"answers":  func(servedpage.Args) { v.showSheet(true) },
 		"close":    func(servedpage.Args) { v.back() },
@@ -88,9 +89,24 @@ func (v *SearchView) fillServed() {
 		in = append(in, unlistedScope)
 	}
 	row["in"] = in
+	v.served.repos = len(v.page.repos.list) > 1
+	row["repositories"] = v.served.repos // the page has the slot for the choice then
 	v.served.shown = v.ask
 	v.served.view.SetRow(row)
 	v.served.view.Refresh()
+}
+
+// syncRepos has the page show the repositories that there are now.
+func (v *SearchView) syncRepos() {
+	if v.served.state != listServed {
+		return
+	}
+	if v.served.repos != (len(v.page.repos.list) > 1) {
+		v.fillServed()
+	}
+	if pick, ok := core.FindByID(v.served.view, "wiki-search-repo").(*inputs.ComboBox); ok && v.served.repos {
+		v.page.offerRepos(pick)
+	}
 }
 
 // searched is told of a search that the person made in the page: it gets an address, and

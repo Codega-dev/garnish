@@ -65,6 +65,8 @@
 //
 //	comparison    what changed in the page in front from before to version, or lines
 //	              where that does not show
+//	repositories  the choice of the repository to search; the search is told with
+//	              repositories in its row that there are several
 //	changed_file  what a draft changes in a file: draft, path, status, version, before
 //	discussion    the comments on a draft: draft
 //

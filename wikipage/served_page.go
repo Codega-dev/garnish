@@ -198,6 +198,7 @@ func (p *Page) servedSlots() map[string]func(servedpage.Args) core.Widget {
 			}
 			return p.newDraftTalk(files.Ref(a.Text("draft")))
 		},
+		"repositories": func(servedpage.Args) core.Widget { return p.searchRepos() },
 	}
 }
 

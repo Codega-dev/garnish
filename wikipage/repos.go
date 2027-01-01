@@ -8,6 +8,7 @@ import (
 
 	"example.com/garnish/app/collab"
 	"example.com/garnish/app/wikifs"
+	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -237,9 +238,15 @@ func (p *Page) syncRepos() {
 	several := len(p.repos.list) > 1
 	p.docs.ExplorerHeader().SetVisible(several)
 	p.syncRepoTabs()
+	p.search.syncRepos()
 	if !several {
 		return
 	}
+	p.offerRepos(p.repos.picker.pick)
+}
+
+// offerRepos has pick show the repositories, and the one that is shown as the choice.
+func (p *Page) offerRepos(pick *inputs.ComboBox) {
 	options := make([]inputs.ComboOption, len(p.repos.list))
 	at := 0
 	for i, r := range p.repos.list {
@@ -251,9 +258,45 @@ func (p *Page) syncRepos() {
 			at = i
 		}
 	}
-	pick := p.repos.picker.pick
 	pick.SetOptionPairs(options)
 	pick.SetValue(options[at].Value)
+}
+
+// pickedRepo is the name of the repository that is chosen in pick.
+func pickedRepo(pick *inputs.ComboBox) string {
+	if name := pick.Value(); name != firstRepoPick {
+		return name
+	}
+	return ""
+}
+
+// searchRepos is the choice of the repository to search, for the plugin's page; nil in a
+// wiki with one.
+func (p *Page) searchRepos() core.Widget {
+	if len(p.repos.list) < 2 {
+		return nil
+	}
+	return newSearchRepoPick(p)
+}
+
+// searchRepo looks for the same in another repository, also for words that are typed and
+// not looked for yet. It calls kept when the person would rather keep their unsaved text.
+func (p *Page) searchRepo(name string, kept func()) {
+	if name == p.repos.name || p.repoRow(name) == nil {
+		return
+	}
+	ask := p.search.ask
+	ask.guides, ask.unlisted = nil, false // those of the one that is left
+	if v := p.search.served.view; v != nil {
+		if in := firstField(v); in != nil {
+			ask.query = strings.TrimSpace(in.Text())
+		}
+	}
+	p.guard(func() {
+		p.changeRepo(name)
+		p.showSearchFor(ask)
+		p.give(p.searchAddress(p.search.ask))
+	}, kept)
 }
 
 // syncRepoTabs shows a tab for each repository above the list of drafts, with how many

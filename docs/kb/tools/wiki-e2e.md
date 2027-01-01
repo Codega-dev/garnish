@@ -44,7 +44,8 @@ by `OMNI_E2E_DATABASE_URL`; its default is a local one.
    Eli deletes a page and has it back. Eli names the file of a new page.
    Eli names Emma in a comment.
    At the end the wiki gets a second language and a guide, which a reader switches
-   between, follows and prints. So this test is the last.
+   between, follows and prints, and a second repository, which somebody who may read
+   both can search. So this test is the last.
 
 Both tests have the build tag `wikireal`, and skip when the handoff file is absent. Their steps build
 on each other, so the first that fails ends the test. `wikipage/wikireal` is their way
