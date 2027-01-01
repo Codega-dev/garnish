@@ -543,10 +543,16 @@ func (p *Page) askDismissed() {
 	}
 }
 
-// guard runs next once nothing unsaved would be lost by it: at once, after a
-// save that succeeded, or after the person chose to discard the text or the
+// guard runs next, which closes the tabs, once nothing unsaved would be lost by it: at
+// once, after a save that succeeded, or after the person chose to discard the text or the
 // comments.
 func (p *Page) guard(next, cancel func()) {
+	p.afterSaving(func() { p.leaveUnsent(next, cancel) }, cancel)
+}
+
+// afterSaving is guard for a next that leaves the tabs open, and with them a comment that is
+// being written.
+func (p *Page) afterSaving(next, cancel func()) {
 	after := func() { p.leave(next, cancel) }
 	if !p.unsavedText() {
 		after()

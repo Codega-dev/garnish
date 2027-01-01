@@ -188,7 +188,8 @@ A backend that keeps them implements `ReviewStore`. The page then:
 
 `RefreshReview` reads a document's review again, for a host that hears it changed.
 `SetCommenting` lets a person comment on text they may not edit. `FlushReviews` and
-`DropReviews` are for a host that is about to leave.
+`DropReviews` are for a host that is about to leave, and `UnsentComments` names the documents
+beside which a comment is still being written.
 
 Somebody who opens a document that others are writing in is given it by one of them
 (`app/collab`): runs that a suggestion has cut have node ids no file gives, and edits go

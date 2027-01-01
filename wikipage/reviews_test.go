@@ -496,6 +496,33 @@ func TestLeavingWithUnstoredComments(t *testing.T) {
 	}
 }
 
+// A comment that is still being written is not lost without a question either, in a draft that
+// is gone as in any other.
+func TestLeavingAHalfWrittenComment(t *testing.T) {
+	r := open(t, setup{srv: twoDrafts})
+	r.draft("d1")
+	r.page("/about.md")
+	box := func() *inputs.TextInput { return margin(r.p, "composer-text").(*inputs.TextInput) }
+	box().SetText("Half a")
+	r.p.OpenDraft("d2")
+	if !r.isOpen("wiki-ask-dialog") || r.p.ref != "d1" {
+		t.Fatalf("asked %v, in draft %q", r.isOpen("wiki-ask-dialog"), r.p.ref)
+	}
+	contains(t, "question", r.text("wiki-ask-body"), "About us")
+	r.press("wiki-ask-cancel")
+	if r.p.ref != "d1" || box().Text() != "Half a" {
+		t.Errorf("stayed in %q with %q", r.p.ref, box().Text())
+	}
+	r.p.afterSaving(func() {}, nil) // nothing closes
+	if r.isOpen("wiki-ask-dialog") {
+		t.Error("asked though the page stays")
+	}
+	r.loses("d1")
+	r.action("Go to the published pages")
+	r.press("wiki-ask-ok")
+	r.until("the published pages", func() bool { return r.p.ref == "" && r.p.active != "" })
+}
+
 // The subscription is refused, or stays silent: the page says that it does not
 // hear of changes, and finds them when it opens and saves pages.
 func TestWithoutLiveUpdates(t *testing.T) {

@@ -494,6 +494,9 @@ func (s *EditorSource) GiveBack(text string) {
 	}
 }
 
+// Unsent reports whether the person is writing a comment or a reply that they have not sent.
+func (s *EditorSource) Unsent() bool { return s.d != nil && s.d.Unsent() }
+
 // Bind mounts the source on d: Selection / Document modes, the source
 // itself, and the commands. Text that cannot be taken goes back to where it was
 // typed.

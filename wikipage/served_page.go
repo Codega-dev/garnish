@@ -289,7 +289,7 @@ func (p *Page) servedCommands() servedpage.Commands {
 		"save_pdf":     func(a servedpage.Args) { p.savePDFOf(of, version(a)) },
 		"restore": func(a servedpage.Args) {
 			if r := version(a); r.Version != "" && p.access.Edit {
-				p.guard(func() { p.restore(of, r) }, nil)
+				p.afterSaving(func() { p.restore(of, r) }, nil)
 			}
 		},
 		"open": func(a servedpage.Args) {

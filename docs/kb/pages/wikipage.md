@@ -490,7 +490,8 @@ the draft.
   `wiki.changed` event.
 - A page that moves takes its comments along. When the save could not move them they
   are sent after it, and the page counts as unsaved until they have arrived.
-- Leaving a draft or the page with comments that cannot be stored asks first.
+- Leaving a draft or the page with comments that cannot be stored asks first, and so does leaving
+  with a comment that is still being written beside a page.
 
 ## Live updates
 
