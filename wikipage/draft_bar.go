@@ -1,6 +1,7 @@
 package wikipage
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -195,8 +196,16 @@ func (p *Page) sync() {
 
 // offer shows options in pick, and the one that value names as chosen, or none when it
 // names none of them. What is chosen is let go first: a ComboBox that loses it with the old
-// options says that it changed, as it does when a person picks.
+// options says that it changed, as it does when a person picks. A list that is open and
+// says all this already is left alone, as new options close it.
 func offer(pick *inputs.ComboBox, options []inputs.ComboOption, value string) {
+	labels, values := make([]string, len(options)), make([]string, len(options))
+	for i, o := range options {
+		labels[i], values[i] = o.Label, o.Value
+	}
+	if pick.Expanded() && pick.Value() == value && slices.Equal(pick.Options(), labels) && slices.Equal(pick.OptionValues(), values) {
+		return
+	}
 	pick.SetValue("")
 	pick.SetOptionPairs(options)
 	pick.SetValue(value)

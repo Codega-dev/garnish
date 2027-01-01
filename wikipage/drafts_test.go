@@ -261,6 +261,39 @@ func TestAnotherDraftAfterOneThatIsGone(t *testing.T) {
 	}
 }
 
+// What others do does not close the list a person is choosing a draft from, and a new draft
+// gets into it.
+func TestTheListOfDraftsStaysOpen(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.Pages["d2"] = maps.Clone(s.Pages[""])
+		s.Drafts["d2"] = &wikifake.Draft{Name: "New season"}
+	}})
+	r.draft("d1")
+	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 })
+	pick := r.p.bar.pick
+	r.still(pick)
+	b := pick.Bounds()
+	r.clickAt(b.X+b.W/2, b.Y+b.H/2)
+	r.key(core.KeyHome)
+	r.key(core.KeyArrowDown)
+	got := r.p.draftsGot
+	r.srv.Subs.Event("wiki.changed", map[string]any{"draft": "d2"})
+	r.until("the drafts again", func() bool { return r.p.draftsGot > got })
+	r.quiet(100 * time.Millisecond)
+	if !pick.Expanded() {
+		t.Fatal("the list closed")
+	}
+	r.key(core.KeyEnter)
+	r.until("the draft where the keys were", func() bool { return r.p.ref == "d2" && r.p.active != "" })
+
+	r.srv.With(func() {
+		r.srv.Pages["d3"] = maps.Clone(r.srv.Pages[""])
+		r.srv.Drafts["d3"] = &wikifake.Draft{Name: "Later"}
+	})
+	r.srv.Subs.Event("wiki.changed", map[string]any{"draft": "d3"})
+	r.until("the new draft", func() bool { return slices.Contains(pick.Options(), "Later") })
+}
+
 func signState(canSign bool) map[string]any {
 	return map[string]any{"available": true, "draft": "d1", "requested": true, "satisfied": false, "can_sign": canSign, "last_title": "QA lead",
 		"status_text": "Waiting for signatures.", "signers_text": "About us: ada@example.com, bob@example.com",
