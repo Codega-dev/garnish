@@ -108,10 +108,15 @@ func (p *Page) draftName(ref files.Ref) string {
 	return string(ref)
 }
 
+// draftGone reports that the draft shown is no more, as the last list of drafts says.
+func (p *Page) draftGone() bool {
+	return p.ref != "" && p.draftsIn && p.draftsErr == nil && !p.created[p.ref] && p.draftRow(p.ref) == nil
+}
+
 // checkDraft notices that the draft shown is gone. Its tabs stay: they may
 // hold text that is saved nowhere.
 func (p *Page) checkDraft() {
-	if p.ref == "" || !p.draftsIn || p.draftsErr != nil || p.created[p.ref] || p.draftRow(p.ref) != nil {
+	if !p.draftGone() {
 		return
 	}
 	p.general = &notice{severity: inputs.NoticeWarning, text: "This draft is gone: somebody published or discarded it." + p.keepsText(),

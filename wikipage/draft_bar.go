@@ -188,7 +188,7 @@ func (p *Page) sync() {
 	b.button("wiki-read-history").SetVisible(buttons)
 	b.button("wiki-read-edit").SetVisible(p.access.Edit)
 	b.button("wiki-edit").SetVisible(p.ref == "" && p.access.Edit && !reads)
-	b.button("wiki-publish").SetVisible(p.ref != "" && p.access.Publish)
+	b.button("wiki-publish").SetVisible(p.ref != "" && p.access.Publish && !p.draftGone())
 	b.button("wiki-ask").SetVisible(p.offersChat() && !b.narrow && !reads) // then it is in the menu
 	b.show(p.notice())
 	b.Repaint()
@@ -374,7 +374,7 @@ func (p *Page) menuItems() []menus.MenuItem {
 	if p.access.Edit && p.HasLanguages() {
 		items = append(items, menus.MenuItem{Label: "Languages…", OnClick: p.OpenLanguages})
 	}
-	if p.ref != "" {
+	if p.ref != "" && !p.draftGone() {
 		items = append(items, menus.MenuItem{Label: "Signatures…", OnClick: p.openSignatures})
 		if p.docs.EditorAt(p.active) != nil && strings.HasSuffix(p.active, ".md") {
 			items = append(items, menus.MenuItem{Label: "Changes on this page…", OnClick: p.openChanges})
@@ -382,7 +382,7 @@ func (p *Page) menuItems() []menus.MenuItem {
 	}
 	if p.access.Edit {
 		items = append(items, sep, menus.MenuItem{Label: "New draft…", OnClick: p.openEdit})
-		if p.ref != "" { // which the list of drafts may not have yet
+		if p.ref != "" && !p.draftGone() { // the list of drafts may not have it yet
 			items = append(items, menus.MenuItem{Label: "Changes in this draft…", OnClick: func() { p.openDraftChanges(p.ref) }},
 				menus.MenuItem{Label: "Bring in published changes", OnClick: func() { p.syncDraft(p.ref) }})
 			if d := p.draftRow(p.ref); d != nil && d.Schedule != nil {

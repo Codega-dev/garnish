@@ -18,6 +18,7 @@ import (
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/menus"
 )
 
 // Edit on the published pages offers the drafts there are, or a new one.
@@ -290,6 +291,20 @@ func TestAnotherDraftAfterOneThatIsGone(t *testing.T) {
 	}})
 	r.draft("d1")
 	gone, pick := r.p.draftName("d1"), r.p.bar.pick
+	of := []string{"Signatures…", "Changes on this page…", "Changes in this draft…", "Bring in published changes", "Rename this draft…", "Assign this draft…", "Discard this draft…"}
+	offers := func(want bool) { // what can be done with the draft
+		t.Helper()
+		if got := r.visible("wiki-publish"); got != want {
+			t.Errorf("Publish is there: %v", got)
+		}
+		items := r.p.menuItems()
+		for _, label := range of {
+			if got := slices.ContainsFunc(items, func(it menus.MenuItem) bool { return it.Label == label }); got != want {
+				t.Errorf("%q is there: %v", label, got)
+			}
+		}
+	}
+	offers(true)
 	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 })
 	r.srv.With(func() { delete(r.srv.Pages, "d1"); delete(r.srv.Drafts, "d1") })
 	r.srv.Subs.Event("wiki.changed", map[string]any{"draft": "d1"})
@@ -297,6 +312,7 @@ func TestAnotherDraftAfterOneThatIsGone(t *testing.T) {
 	if got := pick.Options()[pick.Selected]; r.p.ref != "d1" || got != gone {
 		t.Errorf("in %q, which the bar calls %q, want %q", r.p.ref, got, gone)
 	}
+	offers(false)
 	r.pickOption(pick, "New season")
 	r.until("a page", func() bool { return r.p.ref != "d1" && r.p.active != "" })
 	if r.p.ref != "d2" || pick.Value() != "d2" || r.notice() != "" {
@@ -305,6 +321,7 @@ func TestAnotherDraftAfterOneThatIsGone(t *testing.T) {
 	if slices.Contains(pick.Options(), gone) {
 		t.Errorf("the draft that is gone is still offered: %q", pick.Options())
 	}
+	offers(true)
 }
 
 // What others do does not close the list a person is choosing a draft from, and a new draft

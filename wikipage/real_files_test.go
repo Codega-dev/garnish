@@ -96,6 +96,10 @@ func (s *story) losesADraft() {
 	if got := pick.Options()[pick.Selected]; emma.p.ref == "" || got != "Neap tides" {
 		s.Errorf("Emma is in %q, which the bar calls %q", emma.p.ref, got)
 	}
+	emma.quiet(time.Second) // what the server answers about it has come
+	if alert := emma.widget("file-browser-alert").(*inputs.NotificationList); alert.Open || emma.visible("wiki-publish") {
+		s.Errorf("Emma is told %q too, and is offered to publish: %v", alert.BodyText(), emma.visible("wiki-publish"))
+	}
 	emma.shot("draft-gone")
 	theme.SetTheme(themes.Dark())
 	emma.shot("draft-gone-dark")
