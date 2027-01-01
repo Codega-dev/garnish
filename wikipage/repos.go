@@ -280,8 +280,8 @@ func (p *Page) searchRepos() core.Widget {
 }
 
 // searchRepo looks for the same in another repository, also for words that are typed and
-// not looked for yet. It calls kept when the person would rather keep their unsaved text.
-func (p *Page) searchRepo(name string, kept func()) {
+// not looked for yet, after asking about unsaved text.
+func (p *Page) searchRepo(name string) {
 	if name == p.repos.name || p.repoRow(name) == nil {
 		return
 	}
@@ -296,7 +296,7 @@ func (p *Page) searchRepo(name string, kept func()) {
 		p.changeRepo(name)
 		p.showSearchFor(ask)
 		p.give(p.searchAddress(p.search.ask))
-	}, kept)
+	}, nil)
 }
 
 // syncRepoTabs shows a tab for each repository above the list of drafts, with how many

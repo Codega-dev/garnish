@@ -22,6 +22,10 @@ func newSearchRepoPick(p *Page) *SearchRepoPick {
 	return r
 }
 
+// picked searches the repository that is chosen. Until it does, if it does, the choice says
+// which one is searched still.
 func (r *SearchRepoPick) picked() {
-	r.page.searchRepo(pickedRepo(r.pick), func() { r.page.offerRepos(r.pick) })
+	name := pickedRepo(r.pick)
+	r.page.offerRepos(r.pick)
+	r.page.searchRepo(name)
 }

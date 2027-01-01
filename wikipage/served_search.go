@@ -101,7 +101,14 @@ func (v *SearchView) syncRepos() {
 		return
 	}
 	if v.served.repos != (len(v.page.repos.list) > 1) {
+		in, typed := firstField(v.served.view), ""
+		if in != nil {
+			typed = in.Text()
+		}
 		v.fillServed()
+		if in != nil && in.Text() != typed {
+			in.SetText(typed) // it is not looked for yet
+		}
 	}
 	if pick, ok := core.FindByID(v.served.view, "wiki-search-repo").(*inputs.ComboBox); ok && v.served.repos {
 		v.page.offerRepos(pick)
