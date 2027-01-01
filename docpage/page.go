@@ -280,6 +280,9 @@ func (p *Page) Wire(notifyFn notify.Func) {
 	// backends (the live B2 store and the test-injected local FS alike).
 	if p.alert != nil {
 		fe.SubscribeError(func(err error) {
+			if p.Options.OnExplorerError != nil && p.Options.OnExplorerError(err) {
+				return
+			}
 			p.alert.ShowError(err.Error())
 			p.Repaint()
 		})

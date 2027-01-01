@@ -57,6 +57,10 @@ type Options struct {
 	// OnOpenError hears that a file could not be opened. True means the host
 	// shows it; false, or nil, leaves it to the page's alert.
 	OnOpenError func(path string, err error) bool
+	// OnExplorerError hears that the explorer could not list a folder, or could not make,
+	// move or delete a file. The error is the backend's. True means the host shows it;
+	// false, or nil, leaves it to the page's alert.
+	OnExplorerError func(err error) bool
 	// Author answers the id of the signed-in person, who signs new comments and
 	// co-edits under that id. While it answers "", nobody is known and comments
 	// cannot be written; AuthorChanged tells the page to ask again. Nil signs

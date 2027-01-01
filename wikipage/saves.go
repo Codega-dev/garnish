@@ -38,10 +38,26 @@ var (
 	_ files.Batcher = (*pageFS)(nil)
 )
 
+// listError is why the list of pages could not be read for view, for explorerFailed.
+type listError struct {
+	error
+	view *wikifs.View
+}
+
+func (e listError) Unwrap() error { return e.error }
+
 // ReadDir implements files.FS. The explorer lists the root as soon as it is wired;
 // until the page starts that waits.
 func (f *pageFS) ReadDir(p string, ref files.Ref, done func([]files.FileEntry, error)) {
-	list := func() { f.View.ReadDir(p, ref, done) }
+	list := func() {
+		f.View.ReadDir(p, ref, func(entries []files.FileEntry, err error) {
+			var folder *fs.PathError // of a list that did come
+			if err != nil && !errors.As(err, &folder) {
+				err = listError{err, f.View}
+			}
+			done(entries, err)
+		})
+	}
 	if !f.p.started {
 		f.p.unlisted = append(f.p.unlisted, list)
 		return

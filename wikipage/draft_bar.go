@@ -228,6 +228,9 @@ func (p *Page) notice() *notice {
 	if p.general != nil {
 		return p.general
 	}
+	if n := p.unreadNotice(); n != nil {
+		return n
+	}
 	if p.accessErr != nil {
 		return &notice{severity: inputs.NoticeWarning, text: "You can only read for now: what you may do here could not be found out (" + plain(p.accessErr) + ").",
 			actions: []noticeAction{{"Try again", p.loadAccess}}}

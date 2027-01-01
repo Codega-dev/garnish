@@ -147,6 +147,26 @@ func TestOpenErrorsCanGoToTheHost(t *testing.T) {
 	}
 }
 
+// noList is a backend whose folders cannot be listed.
+type noList struct{ *files.MemFS }
+
+func (noList) ReadDir(_ string, _ files.Ref, done func([]files.FileEntry, error)) {
+	done(nil, errors.New("boom"))
+}
+
+func TestExplorerErrorsCanGoToTheHost(t *testing.T) {
+	for _, handled := range []bool{true, false} {
+		var got []error
+		p, _ := pageOver(t, noList{files.NewMemFS()}, Options{OnExplorerError: func(err error) bool {
+			got = append(got, err)
+			return handled
+		}})
+		if len(got) == 0 || got[0].Error() != "boom" || p.alert.Open == handled {
+			t.Errorf("the host heard %q and shows it: %v; alert open %v", got, handled, p.alert.Open)
+		}
+	}
+}
+
 // A read that returns after the page moved to another backend opens nothing.
 func TestALateReadOfAnotherBackendOpensNothing(t *testing.T) {
 	slow := &slowFS{MemFS: files.NewMemFS()}

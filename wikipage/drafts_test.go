@@ -16,6 +16,7 @@ import (
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
@@ -233,6 +234,51 @@ func TestADraftThatIsGone(t *testing.T) {
 	r.until("the notice", func() bool { return strings.Contains(r.notice(), "This draft is gone") })
 	contains(t, "notice", r.notice(), "unsaved text is still in its tabs")
 	contains(t, "text", r.ed().Source(), "mine ")
+}
+
+// The server cannot list the pages of a draft that is gone. That it is gone is all the
+// person is told.
+func TestADraftThatIsGoneIsNoServerError(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 })
+	alert := r.widget("file-browser-alert").(*inputs.NotificationList)
+	lists := len(r.srv.Requests("tree"))
+	r.srv.With(func() { delete(r.srv.Pages, "d1"); delete(r.srv.Drafts, "d1") })
+	r.srv.Subs.Event("wiki.changed", map[string]any{"draft": "d1"})
+	gone := "This draft is gone: somebody published or discarded it."
+	r.until("the notice", func() bool {
+		if n := r.notice(); n != "" && n != gone || alert.Open {
+			t.Fatalf("the bar says %q, the alert %q", n, alert.BodyText())
+		}
+		return r.notice() != ""
+	})
+	r.quiet(100 * time.Millisecond)
+	if r.notice() != gone || alert.Open || len(r.srv.Requests("tree")) == lists {
+		t.Errorf("the bar says %q, the alert %q", r.notice(), alert.BodyText())
+	}
+}
+
+// A list of pages that cannot be read for another reason is told of once, in the bar, in a
+// draft and among the published pages, until it can be read.
+func TestTheListOfPagesCannotBeRead(t *testing.T) {
+	r := open(t, setup{})
+	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 })
+	alert := r.widget("file-browser-alert").(*inputs.NotificationList)
+	for _, draft := range []string{"", "d1"} {
+		if draft != "" {
+			r.draft(files.Ref(draft))
+		}
+		stop := r.refuse("tree", http.StatusBadGateway, "", "the disk is full")
+		r.srv.Subs.Event("wiki.changed", map[string]any{"draft": draft})
+		r.until("the failure", func() bool { return r.notice() == "The list of pages could not be loaded: the disk is full" })
+		if alert.Open {
+			t.Errorf("the alert says %q too", alert.BodyText())
+		}
+		stop()
+		r.srv.Subs.Event("wiki.changed", map[string]any{"draft": draft})
+		r.until("the list", func() bool { return r.notice() == "" })
+	}
 }
 
 // Somebody else discarded the draft that is open here. It stays in front, under its name,

@@ -68,6 +68,7 @@ type Page struct {
 	active   string             // the page in front
 	problems map[string]*notice // by page, about saving it
 	general  *notice            // about the draft or the wiki
+	unread   *listFailure       // nil when the last list of pages came
 	missing  *notice            // an address that leads nowhere
 	saving   map[string]int     // saves out, by page
 	settled  func()             // runs when no save is out
@@ -276,6 +277,7 @@ func (p *Page) Wire(b Binding) {
 		ConfigureExplorer: p.configureExplorer,
 		OnActivePath:      p.activeChanged,
 		OnOpenError:       p.openFailed,
+		OnExplorerError:   p.explorerFailed,
 		RowFile:           func(e files.FileEntry) string { page, _ := p.wiki.RowPage(e, p.ref); return page },
 		Author:            func() string { return p.bind.Viewer.ID },
 		AuthorName:        p.personName,
@@ -466,7 +468,7 @@ func (p *Page) useRef(ref files.Ref) {
 	p.docs.CloseAllEditors()
 	p.ref, p.view = ref, p.wiki.At(ref)
 	p.wiki.SetDraft(ref)
-	p.problems, p.missing, p.general = map[string]*notice{}, nil, nil
+	p.problems, p.missing, p.general, p.unread = map[string]*notice{}, nil, nil, nil
 	p.newRef, p.opening = true, opening{}
 	p.reading, p.wanted = map[string]bool{}, ""
 	p.pictures, p.sending = nil, nil
@@ -555,15 +557,57 @@ func (p *Page) loadPages() {
 			return
 		}
 		if err != nil {
-			p.general = &notice{severity: inputs.NoticeError, text: "The list of pages could not be loaded: " + plain(err),
-				actions: []noticeAction{{"Try again", func() { p.general = nil; p.refresh() }}}}
+			p.listFailed(err)
 		} else {
+			p.unread = nil
 			p.docs.RefreshTitles()
 			p.markRow()
 			p.firstJobs()
 		}
 		p.sync()
 	})
+}
+
+// listFailure is why the list of pages could not be read.
+type listFailure struct {
+	err   error
+	after int // it shows once this list of drafts is in, as Page.draftsGot counts them
+}
+
+// listFailed takes a list of pages that could not be read. In a draft it may be that the
+// draft is gone, which the server does not say: the list of drafts does, and checkDraft
+// then says that alone.
+func (p *Page) listFailed(err error) {
+	if p.unread != nil {
+		p.unread.err = err
+		return
+	}
+	p.unread = &listFailure{err: err}
+	if p.ref != "" {
+		p.unread.after = p.draftsAsked + 1
+		p.soonDrafts()
+	}
+}
+
+func (p *Page) unreadNotice() *notice {
+	if p.unread == nil || p.draftsGot < p.unread.after {
+		return nil
+	}
+	return &notice{severity: inputs.NoticeError, text: "The list of pages could not be loaded: " + plain(p.unread.err),
+		actions: []noticeAction{{"Try again", func() { p.unread = nil; p.refresh() }}}}
+}
+
+// explorerFailed takes a folder that the explorer could not list: the bar says that.
+func (p *Page) explorerFailed(err error) bool {
+	var f listError
+	if !errors.As(err, &f) {
+		return false
+	}
+	if f.view == p.view { // else it is about a draft that was left meanwhile
+		p.listFailed(f.error)
+		p.sync()
+	}
+	return true
 }
 
 // markRow selects the row of the page in front in the explorer, when it has one

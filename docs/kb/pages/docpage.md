@@ -40,6 +40,7 @@ Set `Page.Options` before `Wire`. Every field is optional.
 | `BeforeSave` | may change the text of a document just before it is saved | nothing |
 | `OnDirty` | hears that a document's text starts or stops differing from what is saved | nothing |
 | `OnOpenError` | takes a file that could not be opened; true means the host shows it | the page's alert |
+| `OnExplorerError` | takes a folder that could not be listed, or a file that could not be made, moved or deleted; true means the host shows it | the page's alert |
 | `Author` | the signed-in person's id, who signs comments and co-edits | the operating system's user |
 | `AuthorName` | the name shown for an author's id | the id |
 | `Mentions` | offers the people for an "@" in a comment; who is picked is in the text as `[@Name](user:<id>)` | an "@" is text |
