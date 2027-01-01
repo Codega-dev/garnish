@@ -1,6 +1,7 @@
 package wikipage
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -326,4 +327,43 @@ func TestACommentIsNotForTheNextPerson(t *testing.T) {
 			t.Errorf("Bea is told %q", n.Text)
 		}
 	}
+}
+
+// A draft that somebody has just made is not gone because the list of drafts, which nothing
+// tells to be read again, is older. An address leads to it as a link does.
+func TestANewDraftIsNotGone(t *testing.T) {
+	for name, to := range map[string]func(*rig, *fakeHistory){
+		"address": func(_ *rig, h *fakeHistory) { h.arrive("#/about/?draft=d9") },
+		"link":    func(r *rig, _ *fakeHistory) { r.p.OpenHref("/about/?draft=d9") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := history(t, "")
+			r := open(t, setup{opts: solo(), srv: quiet})
+			r.showing("/_index.md")
+			r.until("the list of drafts", func() bool { return r.p.draftsIn })
+			r.srv.With(func() {
+				r.srv.Pages["d9"] = maps.Clone(r.srv.Pages["d1"])
+				r.srv.Drafts["d9"] = &wikifake.Draft{Name: "Ninth"}
+			})
+			to(r, h)
+			if r.p.gone("d9") {
+				t.Error("it is called gone by a list from before it was made")
+			}
+			r.until("the draft", func() bool { return r.p.ref == "d9" && r.p.active == "/about.md" && r.p.draftRow("d9") != nil })
+			if r.p.gone("d9") || r.notice() != "" {
+				t.Errorf("gone %v, the bar says %q", r.p.gone("d9"), r.notice())
+			}
+		})
+	}
+}
+
+// A link to a draft that is gone says so, once the list of drafts has been read for it.
+func TestALinkToADraftThatIsGone(t *testing.T) {
+	r := open(t, setup{})
+	r.showing("/_index.md")
+	r.until("the list of drafts", func() bool { return r.p.draftsIn })
+	r.p.OpenHref("/about/?draft=d8")
+	r.until("the notice", func() bool { return r.notice() == goneText })
+	r.action("Go to the published pages")
+	r.until("the published pages", func() bool { return r.p.ref == "" && r.p.active != "" })
 }

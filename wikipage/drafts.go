@@ -117,9 +117,11 @@ func (p *Page) draftName(ref files.Ref) string {
 	return string(ref)
 }
 
-// gone reports that a draft is no more, as the last list of drafts says.
+// gone reports that a draft is no more, as the last list of drafts says. One that was asked
+// for before the draft was made or named here says nothing about it.
 func (p *Page) gone(ref files.Ref) bool {
-	return ref != "" && p.draftsIn && p.draftsErr == nil && !p.created[ref] && p.draftRow(ref) == nil
+	after, newer := p.created[ref]
+	return ref != "" && p.draftsIn && p.draftsErr == nil && p.draftRow(ref) == nil && (!newer || p.draftsGot > after)
 }
 
 // draftGone reports that the draft shown is no more.
@@ -271,7 +273,7 @@ func (p *Page) startEditing() {
 			return
 		}
 		p.closeEdit()
-		p.created[d.ID] = true
+		p.created[d.ID] = p.draftsAsked
 		p.OpenDraft(d.ID)
 		p.loadDrafts()
 	})

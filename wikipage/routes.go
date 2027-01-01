@@ -294,6 +294,10 @@ func (p *Page) followIn(pl place) {
 		p.guard(func() {
 			p.showDrafts(false)
 			p.leavePage()
+			if pl.ref != "" && p.draftsIn && p.draftRow(pl.ref) == nil {
+				p.created[pl.ref] = p.draftsAsked
+				p.loadDrafts()
+			}
 			p.useRef(pl.ref)
 			p.newRef = false
 			p.followHere(pl)

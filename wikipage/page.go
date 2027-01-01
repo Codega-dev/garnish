@@ -60,8 +60,8 @@ type Page struct {
 	drafts     []wikifs.Draft
 	draftsErr  error
 	draftsIn   bool
-	created    map[files.Ref]bool // made here, maybe not listed yet
-	unsent     []string           // the topics of messages with a comment that was not sent
+	created    map[files.Ref]int // the lists asked for so far (draftsAsked) may not have it yet
+	unsent     []string          // the topics of messages with a comment that was not sent
 	draftsSoon bool
 	// draftsAsked counts the lists asked for, and draftsGot is the latest in.
 	draftsAsked, draftsGot int
@@ -162,7 +162,7 @@ func New(opts Options) *Page {
 		opts:       opts,
 		problems:   map[string]*notice{},
 		saving:     map[string]int{},
-		created:    map[files.Ref]bool{},
+		created:    map[files.Ref]int{},
 		metas:      map[string]*editors.MetaPanel{},
 		heads:      map[string][]heading{},
 		langs:      map[string]*pageLanguages{},
@@ -404,7 +404,7 @@ func (p *Page) useRepo(name string) {
 	p.wiki.Refused().Subscribe(p.refused.Publish)
 	p.access, p.accessErr, p.accessIn = wikifs.Access{}, nil, false
 	p.drafts, p.draftsErr, p.draftsIn, p.draftsSoon = nil, nil, false, false
-	p.created = map[files.Ref]bool{}
+	p.created = map[files.Ref]int{}
 	p.schema, p.groups = nil, nil
 	p.settled, p.saving = nil, map[string]int{}
 	p.timers, p.moves, p.waiting, p.bringing = nil, nil, nil, false
@@ -1027,10 +1027,6 @@ func (p *Page) OpenHref(href string) {
 	}
 	p.uncover()
 	if pl := parsePlace(href, false); pl.ref != "" {
-		if p.draftRow(pl.ref) == nil {
-			p.created[pl.ref] = true // newer than the list, until that is read
-			p.loadDrafts()
-		}
 		p.follow(pl)
 		return
 	}

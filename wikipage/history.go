@@ -124,7 +124,7 @@ func (p *Page) restore(s pastState, r wikifs.Revision) {
 			p.serverChanged(wikifs.Change{Draft: s.ref, Paths: []string{s.file}})
 			return
 		}
-		p.created[got.Draft] = true
+		p.created[got.Draft] = p.draftsAsked
 		p.OpenDraft(got.Draft)
 		p.loadDrafts()
 	})
