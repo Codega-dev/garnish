@@ -118,6 +118,9 @@ func (s *Source) tableSchemaFor() *tableSchema {
 // the same answer, and a failed probe is not cached, so a later page
 // retries.
 func (s *Source) accessKnown() bool {
+	if s.shownOnly {
+		return false
+	}
 	s.schemaMu.Lock()
 	defer s.schemaMu.Unlock()
 	s.mu.Lock()

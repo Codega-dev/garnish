@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"example.com/garnish/app/ratelimited"
 )
 
 // omni answers HTTP 429 when the caller's query-time budget is spent (see
@@ -70,6 +72,7 @@ func DoRateLimited(ctx context.Context, hc *http.Client, build func() (*http.Req
 			return resp, err
 		}
 		retry := parseRetryAfter(resp.Header)
+		ratelimited.Refused(retry)
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		resp.Body.Close()
 		wait := retry

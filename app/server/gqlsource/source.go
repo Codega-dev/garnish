@@ -83,6 +83,11 @@ type Config struct {
 	// Tree filters it in memory over the complete row set instead.
 	RelationKeys map[string]string
 
+	// ShownOnly says the rows are only shown: no cell of them is edited and no
+	// row moved or deleted through a widget. The query then leaves out each
+	// row's `_access`, which the server works out column by column.
+	ShownOnly bool
+
 	// writeFields, when set by NewFromDataset, is the write field per Field
 	// (index-aligned), following datasetio's writeFieldFor rule. Nil for a
 	// direct New caller, which then falls back to each field's own name.
@@ -145,6 +150,7 @@ type Source struct {
 	schemaMu     sync.Mutex      // serialises the synchronous `_access` probe (pushdown.go)
 	accessProbed bool            // the `_access` probe has answered for this Source
 	accessOK     bool            // the probe found `_access` on the row type
+	shownOnly    bool            // Config.ShownOnly: never select `_access`
 	suspended    bool            // when true, Page yields no rows (master-detail SkipQuery)
 	dormant      bool            // true until Activate(); defers fetches and Watch connection
 	dormantCh    chan struct{}   // closed by Activate(); Watch blocks on it
@@ -449,6 +455,7 @@ func New(cfg Config) *Source {
 			return m
 		}(),
 		pageSize:  pageSize,
+		shownOnly: cfg.ShownOnly,
 		http:      httpc,
 		dormant:   !cfg.Eager,
 		dormantCh: make(chan struct{}),

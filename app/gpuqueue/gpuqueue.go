@@ -15,6 +15,7 @@ import (
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/authstate"
+	"example.com/garnish/app/ratelimited"
 )
 
 // GPUInfo is one card as the server's nvidia-smi probe reports it, plus
@@ -511,6 +512,7 @@ func call(ctx context.Context, cfg appsettings.Settings, handler string, req, re
 			return fmt.Errorf("%s: read response: %w", handler, err)
 		}
 		if res.StatusCode == http.StatusTooManyRequests {
+			ratelimited.Refused(0)
 			lastErr = fmt.Errorf("%s: HTTP 429: server is busy", handler)
 			continue
 		}

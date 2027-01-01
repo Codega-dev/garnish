@@ -17,6 +17,7 @@ import (
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/omniblocks"
 	"example.com/garnish/app/projectwidgets"
+	"example.com/garnish/app/ratelimited"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/servernotices"
@@ -208,6 +209,7 @@ type MainPage struct {
 	serverNoticesMarked   map[string]bool
 	serverNoticesFailures int
 	serverNoticesToken    string
+	refusedShown          bool // the notice of showRefused is up
 }
 
 // NewMainPage builds the top-level Garnish widget: it seeds the base
@@ -963,6 +965,7 @@ func (s *MainPage) handleServerNoticesPage(page inputs.Page, err error) {
 		s.serverNoticesMarked = map[string]bool{}
 	}
 	current := map[string]bool{}
+	var read []string
 	for _, row := range page.Items {
 		notice := servernotices.FromRecord(row.Record)
 		key := "server:" + notice.ID
@@ -999,17 +1002,7 @@ func (s *MainPage) handleServerNoticesPage(page inputs.Page, err error) {
 			s.serverNoticesShown[key] = true
 			if (notice.Severity == "info" || notice.Severity == "success") && !s.serverNoticesMarked[key] {
 				s.serverNoticesMarked[key] = true
-				id := notice.ID
-				go func() {
-					ctx := s.serverNoticesCtx
-					if ctx == nil {
-						ctx = context.Background()
-					}
-					src := s.serverNoticesSource
-					if err := servernotices.MarkRead(ctx, src, id); err != nil {
-						log.Printf("garnish: marking server notice %s read: %v", id, err)
-					}
-				}()
+				read = append(read, notice.ID)
 			}
 		}
 	}
@@ -1020,6 +1013,63 @@ func (s *MainPage) handleServerNoticesPage(page inputs.Page, err error) {
 			delete(s.serverNoticesMarked, key)
 		}
 	}
+	s.markNoticesRead(read)
+}
+
+// markNoticesRead marks the notices read on the server, one after the other:
+// a page of them at once is twenty writes the server works on side by side,
+// each of which tells every open page to load the list again.
+func (s *MainPage) markNoticesRead(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	ctx, src := s.serverNoticesCtx, s.serverNoticesSource
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	go func() {
+		for _, id := range ids {
+			if ctx.Err() != nil {
+				return
+			}
+			if err := servernotices.MarkRead(ctx, src, id); err != nil {
+				log.Printf("garnish: marking server notice %s read: %v", id, err)
+			}
+		}
+	}()
+}
+
+// refusedTopic is the Topic of the notice that the server refuses requests.
+const refusedTopic = "server:refused"
+
+// showRefused says that the server refuses this person's requests, for as long
+// as it does, and takes the notice away when it is over. Closing the notice
+// closes it for that refusal; a later end time does not bring it back.
+func (s *MainPage) showRefused() {
+	end, refused := ratelimited.Until()
+	if refused == s.refusedShown {
+		return
+	}
+	s.refusedShown = refused
+	if !refused {
+		s.showNote(notify.Note{Topic: refusedTopic})
+		return
+	}
+	s.showNote(notify.Note{Topic: refusedTopic, Kind: notify.Error, Text: refusedText(time.Until(end))})
+}
+
+// refusedText words a refusal that lasts for left.
+func refusedText(left time.Duration) string {
+	wait := "a few seconds"
+	switch {
+	case left > 90*time.Second:
+		wait = fmt.Sprintf("about %d minutes", int((left+30*time.Second)/time.Minute))
+	case left > 45*time.Second:
+		wait = "about a minute"
+	case left > 10*time.Second:
+		wait = fmt.Sprintf("about %d seconds", int(left.Round(10*time.Second)/time.Second))
+	}
+	return "Rate limit exceeded: the server is refusing requests, so pages may look empty. They load by themselves in " + wait + "."
 }
 
 func serverNoticeSeverity(s string) inputs.NoticeSeverity {
@@ -1060,6 +1110,7 @@ func (s *MainPage) Update() {
 	if s.serverNoticesSource != nil {
 		s.serverNoticesSource.Poll()
 	}
+	s.showRefused()
 	if appsettings.Load().HasDataToken() != s.gateSignedIn {
 		s.refreshAuthGate()
 	}

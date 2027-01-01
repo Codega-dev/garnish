@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/ratelimited"
 )
 
 // QueueItem is one row of the adjudication queue.
@@ -200,6 +201,7 @@ func call(ctx context.Context, cfg appsettings.Settings, handler string, req, re
 			return fmt.Errorf("%s: read response: %w", handler, err)
 		}
 		if res.StatusCode == http.StatusTooManyRequests {
+			ratelimited.Refused(0)
 			lastErr = &RateLimitedError{Handler: handler}
 			continue
 		}
