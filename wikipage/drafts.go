@@ -159,7 +159,14 @@ func (p *Page) closeAbout(ref files.Ref) {
 		}
 		p.bar.menu.Hide()
 	}
-	if closed && (p.ref != ref || p.pane != "" || p.phone.covered) {
+	if closed {
+		p.sayGone(ref)
+	}
+}
+
+// sayGone says that ref is gone where the bar does not.
+func (p *Page) sayGone(ref files.Ref) {
+	if p.ref != ref || p.pane != "" || p.phone.covered {
 		p.opts.Notify.Warning(draftTopic+string(ref), "“"+p.draftName(ref)+"” is gone: somebody published or discarded it.")
 	}
 }
@@ -316,6 +323,10 @@ func (p *Page) publishDraft(ref files.Ref) {
 	show := func() {
 		p.leave(func() {
 			p.whenNamed(ref, func() {
+				if p.gone(ref) { // while the comments were stored
+					p.sayGone(ref)
+					return
+				}
 				p.openServedWith("draft_publish", map[string]any{"draft": string(ref), "name": p.draftName(ref)})
 			})
 		}, nil)

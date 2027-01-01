@@ -367,3 +367,20 @@ func TestALinkToADraftThatIsGone(t *testing.T) {
 	r.action("Go to the published pages")
 	r.until("the published pages", func() bool { return r.p.ref == "" && r.p.active != "" })
 }
+
+// Publish waits for the comments to be stored. When the draft goes meanwhile it opens nothing.
+func TestPublishOfADraftThatIsGoneMeanwhile(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.page("/about.md")
+	r.srv.With(func() { r.srv.ReviewDown = "no" })
+	write(r.p, "Precious")
+	r.press("wiki-publish")
+	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
+	r.loses("d1")
+	r.press("wiki-ask-other") // without the comments
+	r.quiet(50 * time.Millisecond)
+	if ids := r.openDialogs(); len(ids) > 0 || r.notice() != goneText {
+		t.Errorf("open %q, the bar says %q", ids, r.notice())
+	}
+}
