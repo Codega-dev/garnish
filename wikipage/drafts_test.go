@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -232,6 +233,32 @@ func TestADraftThatIsGone(t *testing.T) {
 	r.until("the notice", func() bool { return strings.Contains(r.notice(), "This draft is gone") })
 	contains(t, "notice", r.notice(), "unsaved text is still in its tabs")
 	contains(t, "text", r.ed().Source(), "mine ")
+}
+
+// Somebody else discarded the draft that is open here. It stays in front, under its name,
+// with a notice, and the next one that is picked in the bar opens at the first try.
+func TestAnotherDraftAfterOneThatIsGone(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.Pages["d2"] = maps.Clone(s.Pages[""])
+		s.Drafts["d2"] = &wikifake.Draft{Name: "New season"}
+	}})
+	r.draft("d1")
+	gone, pick := r.p.draftName("d1"), r.p.bar.pick
+	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 })
+	r.srv.With(func() { delete(r.srv.Pages, "d1"); delete(r.srv.Drafts, "d1") })
+	r.srv.Subs.Event("wiki.changed", map[string]any{"draft": "d1"})
+	r.until("the notice", func() bool { return strings.Contains(r.notice(), "This draft is gone") })
+	if got := pick.Options()[pick.Selected]; r.p.ref != "d1" || got != gone {
+		t.Errorf("in %q, which the bar calls %q, want %q", r.p.ref, got, gone)
+	}
+	r.pickOption(pick, "New season")
+	r.until("a page", func() bool { return r.p.ref != "d1" && r.p.active != "" })
+	if r.p.ref != "d2" || pick.Value() != "d2" || r.notice() != "" {
+		t.Errorf("in %q, the box says %q, notice %q", r.p.ref, pick.Value(), r.notice())
+	}
+	if slices.Contains(pick.Options(), gone) {
+		t.Errorf("the draft that is gone is still offered: %q", pick.Options())
+	}
 }
 
 func signState(canSign bool) map[string]any {

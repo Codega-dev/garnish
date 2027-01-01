@@ -3,6 +3,7 @@ package wikipage
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -392,6 +393,23 @@ func (r *rig) dropped() []string {
 		in(w)
 	}
 	return out
+}
+
+// pickOption picks the option called label of a box, with the pointer and keys.
+func (r *rig) pickOption(pick *inputs.ComboBox, label string) {
+	r.Helper()
+	r.still(pick)
+	b := pick.Bounds()
+	r.clickAt(b.X+b.W/2, b.Y+b.H/2)
+	at := slices.Index(r.dropped(), label)
+	if at < 0 {
+		r.Fatalf("%q is not among %q", label, r.dropped())
+	}
+	r.key(core.KeyHome)
+	for range at {
+		r.key(core.KeyArrowDown)
+	}
+	r.key(core.KeyEnter)
 }
 
 func (r *rig) isOpen(dialog string) bool { return r.p.dialog(dialog).IsOpen() }

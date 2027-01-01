@@ -155,8 +155,7 @@ func (p *Page) sync() {
 			options = append(options, inputs.ComboOption{Value: value, Label: p.draftName(p.ref)})
 		}
 	}
-	b.pick.SetOptionPairs(options)
-	b.pick.SetValue(value)
+	offer(b.pick, options, value)
 	// A ComboBox takes a new value into its picture as it is laid out. One that is
 	// set between a layout and the draw after it, as here, would never show: the bar
 	// would go on naming the draft that was open before.
@@ -192,6 +191,15 @@ func (p *Page) sync() {
 	b.button("wiki-ask").SetVisible(p.offersChat() && !b.narrow && !reads) // then it is in the menu
 	b.show(p.notice())
 	b.Repaint()
+}
+
+// offer shows options in pick, and the one that value names as chosen, or none when it
+// names none of them. What is chosen is let go first: a ComboBox that loses it with the old
+// options says that it changed, as it does when a person picks.
+func offer(pick *inputs.ComboBox, options []inputs.ComboOption, value string) {
+	pick.SetValue("")
+	pick.SetOptionPairs(options)
+	pick.SetValue(value)
 }
 
 // notice is the message that matters most now.

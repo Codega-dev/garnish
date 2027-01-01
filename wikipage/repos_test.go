@@ -160,19 +160,7 @@ func (r *rig) searchChoice() *inputs.ComboBox {
 // chooseToSearch picks the repository called title in the search, with the pointer and keys.
 func (r *rig) chooseToSearch(title string) {
 	r.Helper()
-	pick := r.searchChoice()
-	r.still(pick)
-	b := pick.Bounds()
-	r.clickAt(b.X+b.W/2, b.Y+b.H/2)
-	at := slices.Index(r.dropped(), title)
-	if at < 0 {
-		r.Fatalf("%q is not among %q", title, r.dropped())
-	}
-	r.key(core.KeyHome)
-	for range at {
-		r.key(core.KeyArrowDown)
-	}
-	r.key(core.KeyEnter)
+	r.pickOption(r.searchChoice(), title)
 }
 
 // The search is in the repository that is shown, and another one is chosen in it: the same

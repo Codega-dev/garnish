@@ -303,7 +303,9 @@ Published pages are read only. Edit asks for a draft to open or a new one.
 Changing the draft changes the explorer, every read, every write and the
 co-editing channel in one place (`Page.useRef`), after the question about unsaved
 text. After a publish or a discard the published pages show again and the
-draft's tabs are closed.
+draft's tabs are closed. When somebody else did it, the draft stays in front under its
+name, with its tabs and a notice that it is gone, until the person opens another or the
+published pages.
 
 "Drafts…" shows the open drafts in the place of the pages: the plugin's page `draft_list`,
 below a heading with New draft and the choice of a repository (`drafts_list.go`). There a

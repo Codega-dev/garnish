@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"example.com/garnish/app/wikifs"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/theme"
+	"github.com/ricochet2200/glimmer/themes"
 )
 
 // linksToFiles has Rita follow links to files that are no pages.
@@ -75,6 +78,40 @@ func (s *story) restoresAPage() {
 		s.Errorf("came back as %q, was %q", src, was)
 	}
 	s.discards()
+}
+
+// losesADraft has Eli discard the draft that Emma is in. She is told, and opens the next
+// one in the bar.
+func (s *story) losesADraft() {
+	eli, emma := s.eli, s.emma
+	together(eli, emma)
+	s.newDraft("Spring tides", "/guides/setup.md")
+	next := s.draft
+	eli.chooseDraft("", "/guides/setup.md")
+	s.newDraft("Neap tides", "/guides/setup.md")
+	emma.chooseDraft(s.draft, "/guides/setup.md")
+	s.discards()
+	pick := emma.p.bar.pick
+	emma.until("Emma to be told", func() bool { return strings.HasPrefix(emma.notice(), "This draft is gone") })
+	if got := pick.Options()[pick.Selected]; emma.p.ref == "" || got != "Neap tides" {
+		s.Errorf("Emma is in %q, which the bar calls %q", emma.p.ref, got)
+	}
+	emma.shot("draft-gone")
+	theme.SetTheme(themes.Dark())
+	emma.shot("draft-gone-dark")
+	theme.SetTheme(themes.Light())
+	emma.pickOption(pick, "Spring tides")
+	emma.until("a page", func() bool { return emma.notice() == "" && emma.p.active != "" })
+	emma.quiet(time.Second) // nothing leads elsewhere
+	if emma.p.ref != next || pick.Value() != string(next) || !emma.ed().Editable() {
+		s.Errorf("Emma picked %q and is in %q, the bar has %q", next, emma.p.ref, pick.Value())
+	}
+	emma.shot("draft-after-one-gone")
+	eli.chooseDraft(next, "/guides/setup.md")
+	s.discards()
+	emma.until("Emma to be told again", func() bool { return strings.HasPrefix(emma.notice(), "This draft is gone") })
+	emma.action("Go to the published pages")
+	emma.until("Emma's published pages", func() bool { return emma.p.ref == "" && emma.p.active != "" })
 }
 
 // namesAFile has Eli name the file of a new page, in a folder that is not there yet.
