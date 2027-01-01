@@ -384,3 +384,21 @@ func TestPublishOfADraftThatIsGoneMeanwhile(t *testing.T) {
 		t.Errorf("open %q, the bar says %q", ids, r.notice())
 	}
 }
+
+// The list of drafts can be answered just as the person signs out. That its comments cannot
+// be read then is no fault to tell of, and the same person has them again.
+func TestTheCommentsOfADraftAfterSigningOut(t *testing.T) {
+	r := listed(t)
+	in := r.p.bind
+	out := in
+	out.Token = ""
+	r.p.Retarget(out)
+	r.talk("d1").load()
+	r.quiet(100 * time.Millisecond)
+	if n := r.note(draftTopic + "d1"); n.Text != "" {
+		t.Errorf("told %q", n.Text)
+	}
+	asked := len(r.srv.Requests("draft.comments"))
+	r.p.Retarget(in)
+	r.until("the comments to be read", func() bool { return len(r.srv.Requests("draft.comments")) >= asked+2 })
+}

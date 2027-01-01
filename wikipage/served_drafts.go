@@ -1,6 +1,7 @@
 package wikipage
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -157,7 +158,7 @@ func (t *DraftTalk) load() {
 		return
 	}
 	w.DraftComments(t.ref, func(comments []wikifs.DraftComment, err error) {
-		if p.wiki != w {
+		if p.wiki != w || errors.Is(err, wikifs.ErrSignedOut) { // they are read when somebody is back
 			return
 		}
 		if err != nil {
