@@ -20,12 +20,13 @@ const ChangeSubscription = `subscription { events(types: ["wiki.changed"]) { eve
 // Change is one wiki.changed event. Draft "" is the published pages. Paths are
 // the FS paths that changed; nil means "not known, or too many to list".
 type Change struct {
+	Repo  string // the repository, "" for the first
 	Draft files.Ref
 	Head  string
 	Paths []string
 }
 
-// DecodeChange reads one payload of ChangeSubscription. It is false for
+// DecodeChange reads one payload of ChangeSubscription or RepoChangeSubscription. It is false for
 // anything else, a payload that names no draft included.
 func DecodeChange(raw json.RawMessage) (Change, bool) {
 	var frame struct {
@@ -33,6 +34,7 @@ func DecodeChange(raw json.RawMessage) (Change, bool) {
 			Events *struct {
 				EventType string `json:"eventType"`
 				Payload   *struct {
+					Repo  string   `json:"repo"`
 					Draft *string  `json:"draft"`
 					Head  string   `json:"head"`
 					Paths []string `json:"paths"`
@@ -44,10 +46,10 @@ func DecodeChange(raw json.RawMessage) (Change, bool) {
 		return Change{}, false
 	}
 	ev := frame.Data.Events
-	if ev.EventType != "wiki.changed" || ev.Payload == nil || ev.Payload.Draft == nil {
+	if ev.EventType != "wiki.changed" && ev.EventType != "wiki.repo.changed" || ev.Payload == nil || ev.Payload.Draft == nil {
 		return Change{}, false
 	}
-	c := Change{Draft: files.Ref(*ev.Payload.Draft), Head: ev.Payload.Head}
+	c := Change{Repo: ev.Payload.Repo, Draft: files.Ref(*ev.Payload.Draft), Head: ev.Payload.Head}
 	for _, p := range ev.Payload.Paths {
 		c.Paths = append(c.Paths, cleanPath(p))
 	}
@@ -67,6 +69,7 @@ var (
 type conn struct {
 	base, token string
 	epoch       int
+	repo        string // the repository the calls are about, see SetRepo
 }
 
 // pageKey names one page at one ref.
@@ -96,7 +99,8 @@ type pageState struct {
 // **invariant:** an answer from before a server switch, a refresh or a newer
 // write never replaces what came after it.
 type WikiFS struct {
-	http *http.Client
+	http    *http.Client
+	patient *http.Client // for what a model works at, and for large files
 
 	changes core.Publisher[files.FSChange]
 	errs    core.Publisher[error]
@@ -117,7 +121,7 @@ type WikiFS struct {
 	pages    map[pageKey]*pageState
 	titles   map[pageKey]string     // of the pages read, for those the tree does not list
 	folders  map[files.Ref][]string // pending empty folders, in creation order
-	names    map[files.Ref]string   // draft names from the last drafts list
+	names    map[files.Ref]string   // draft names as last listed, also of those that are gone
 	jobs     []*writeJob
 	writing  bool
 	lastSave SaveResult
@@ -128,7 +132,11 @@ type WikiFS struct {
 // (a GraphQL endpoint's trailing "/query" is trimmed), authenticated with
 // token. No draft is set.
 func New(serverURL, token string) *WikiFS {
-	w := &WikiFS{http: &http.Client{Timeout: 60 * time.Second}}
+	w := &WikiFS{
+		http: &http.Client{Timeout: 60 * time.Second},
+		// The server gives a model three minutes (wiki.improve).
+		patient: &http.Client{Timeout: 200 * time.Second},
+	}
 	w.conn = conn{base: serverBase(serverURL), token: token}
 	w.reset()
 	return w
@@ -162,7 +170,7 @@ func (w *WikiFS) reset() {
 func (w *WikiFS) SetServer(serverURL, token string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.conn = conn{base: serverBase(serverURL), token: token, epoch: w.conn.epoch + 1}
+	w.conn = conn{base: serverBase(serverURL), token: token, epoch: w.conn.epoch + 1, repo: w.conn.repo}
 	w.reset()
 	for ref, st := range w.trees {
 		st.tree = nil

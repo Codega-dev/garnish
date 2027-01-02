@@ -32,6 +32,8 @@ import (
 //
 // **invariant:** ref, view, the write target, the explorer, the editable switch
 // and the co-editing channel change only in useRef, together.
+// **invariant:** wiki, and with it everything known of its pages and drafts, is one
+// repository's and changes only in useRepo.
 // **invariant:** posted is the only state another goroutine touches.
 type Page struct {
 	*core.BaseWidget
@@ -49,6 +51,8 @@ type Page struct {
 	wired   bool
 	started bool
 
+	repos reposState // the wiki's repositories, and which one shows (repos.go)
+
 	access    wikifs.Access
 	accessErr error
 	accessIn  bool // access, or accessErr, is the server's answer
@@ -56,7 +60,8 @@ type Page struct {
 	drafts     []wikifs.Draft
 	draftsErr  error
 	draftsIn   bool
-	created    map[files.Ref]bool // made here, maybe not listed yet
+	created    map[files.Ref]int // the lists asked for so far (draftsAsked) may not have it yet
+	unsent     []string          // the topics of messages with a comment that was not sent
 	draftsSoon bool
 	// draftsAsked counts the lists asked for, and draftsGot is the latest in.
 	draftsAsked, draftsGot int
@@ -64,6 +69,7 @@ type Page struct {
 	active   string             // the page in front
 	problems map[string]*notice // by page, about saving it
 	general  *notice            // about the draft or the wiki
+	unread   *listFailure       // nil when the last list of pages came
 	missing  *notice            // an address that leads nowhere
 	saving   map[string]int     // saves out, by page
 	settled  func()             // runs when no save is out
@@ -74,6 +80,8 @@ type Page struct {
 	metas  map[string]*editors.MetaPanel
 	heads  map[string][]heading      // headings of pages asked about
 	langs  map[string]*pageLanguages // of pages asked about
+	// langChanges counts the changes of the language; only the last one takes the page in front along.
+	langChanges int
 	// linkTyped is the link target to ask the server about when no other follows it.
 	linkTyped string
 
@@ -94,14 +102,29 @@ type Page struct {
 	reading   map[string]bool // pages asked for and not open yet
 	wanted    string          // the page last asked for
 	unroute   []func()
-	listing   bool          // the list of drafts is in the place of the pages
-	listed    *data.Strings // the drafts that have a row there
+	pane      string // the id of what is in the place of the pages: draftsID, languagesID, searchID, "" for the pages
+	search    *SearchView
+	// fetching are the files on their way to the person, by path.
+	fetching map[string]*wikifs.View
+
+	servedPage servedPage // the plugin's page in a dialog
+	servedList servedList // the plugin's list of drafts
+	servedOut  map[*servedCall]bool
+	closed     bool     // the page is unmounted
+	onDrafts   []func() // to run when the drafts are there, see whenNamed
 
 	ask     askState
 	creates string // the folder the New dialog creates in
+	newDeck bool   // it creates a presentation
 	review  reviewDialogs
+	aside   draftAside
+	guides  guideDialogs
+	printed wikifs.Printed // of the page that asks what of it to print
 	chat    core.Widget
+	assist  assist // dictation and the other help with writing
 	phone   phone
+	tongues *LanguagesPane
+	jobs    translating
 
 	people map[string]string // names by user id, "" for an account without one
 	askMe  bool              // the person's own name is wanted
@@ -110,8 +133,9 @@ type Page struct {
 	atSuggestion string
 	pictures     []*picture // being stored, or waiting to be tried again
 	sending      *picture
-	rowsSeen     int // rows of the explorer, as last looked at
-	errorsShown  int // errors of the page in front, as the bar last said
+	leftOut      []leftOut // pictures of other sites that could not be had, until told
+	rowsSeen     int       // rows of the explorer, as last looked at
+	errorsShown  int       // errors of the page in front, as the bar last said
 
 	live     liveState
 	stopLive context.CancelFunc
@@ -138,27 +162,36 @@ func New(opts Options) *Page {
 		opts:       opts,
 		problems:   map[string]*notice{},
 		saving:     map[string]int{},
-		created:    map[files.Ref]bool{},
+		created:    map[files.Ref]int{},
 		metas:      map[string]*editors.MetaPanel{},
 		heads:      map[string][]heading{},
 		langs:      map[string]*pageLanguages{},
 		left:       map[place]int{},
 		people:     map[string]string{},
+		jobs:       translating{mine: map[string]bool{}},
 	}
 	p.SetSelf(p)
+	p.assist.init(p)
+	p.OnKeyDown = p.assist.fieldKey
 	p.Build()
 	for _, c := range p.Children() {
 		if d, ok := c.(*docpage.Page); ok {
 			p.docs = d
 		}
 	}
-	for _, c := range core.FindByID(p, "wiki-dialogs").Children() {
+	own := core.FindByID(p, "wiki-guide-dialogs").(*GuideDialogs)
+	own.page = p
+	for _, c := range append(slices.Clone(core.FindByID(p, "wiki-dialogs").Children()), own.Children()...) {
 		if d, ok := c.(*dialogs.Dialog); ok {
 			p.modals = append(p.modals, d)
 		}
 	}
-	p.listDrafts()
+	p.search = core.FindByID(p, "wiki-search").(*SearchView)
+	p.search.page = p
+	p.listLanguages()
 	p.bar = newDraftBar(p)
+	p.repos.picker = newRepoPicker(p)
+	stamp(p.docs.ExplorerHeader(), p.repos.picker)
 	stamp(p.docs.Header(), p.bar)
 	p.docs.Header().SetVisible(true)
 	p.AddUnmountCancel(p.close)
@@ -239,14 +272,21 @@ func (p *Page) Wire(b Binding) {
 	p.docs.Options = docpage.Options{
 		CollabChannel:     p.channel,
 		ConfigureMarkdown: p.configureEditor,
+		OnLink:            p.followLink,
+		ConfigureDeck:     p.configureDeck,
+		OnNewSlides:       func() { p.openNewDeck(p.folderInFront(), "") },
 		ConfigureExplorer: p.configureExplorer,
 		OnActivePath:      p.activeChanged,
 		OnOpenError:       p.openFailed,
+		OnExplorerError:   p.explorerFailed,
 		RowFile:           func(e files.FileEntry) string { page, _ := p.wiki.RowPage(e, p.ref); return page },
 		Author:            func() string { return p.bind.Viewer.ID },
 		AuthorName:        p.personName,
+		Mentions:          p.mentions,
 		OnReviewStatus:    p.sync,
 		OnDirty:           func(string) { p.sync() }, // errorsText
+		Openers:           p.openers(),
+		BeforeSave:        p.beforeSave,
 		TabTitle:          p.PageTitle,
 		Labels: docpage.Labels{
 			Explorer: cmp.Or(words.Explorer, "Pages"),
@@ -338,25 +378,46 @@ func (p *Page) Find(query string) { p.openFind(query) }
 
 // connect binds a server and shows its published pages.
 func (p *Page) connect(b Binding) {
-	p.dropSigning()
-	p.dropChat() // it shows what the person before asked
+	p.dropChat()                     // it shows what the person before asked
+	for _, topic := range p.unsent { // and these what they wrote
+		p.opts.Notify.Clear(topic)
+	}
+	p.unsent = nil
+	p.assist.forget(b)
 	p.bind = b
-	p.wiki = wikifs.New(b.Endpoint, b.Token)
+	p.store = omnifs.NewUploadsFS(gql.New(b.Endpoint, b.Token))
+	p.people, p.askMe = map[string]string{}, false
+	p.left = map[place]int{}
+	p.forgetRepos()
+	p.useRepo("")
+}
+
+// useRepo shows the published pages of one of the server's repositories: the one place
+// where the wiki changes. Open tabs close without a question, as in useRef.
+func (p *Page) useRepo(name string) {
+	p.dropSigning()
+	p.repos.name, p.repos.lost, p.general = name, nil, nil
+	p.wiki = wikifs.New(p.bind.Endpoint, p.bind.Token)
+	p.leaveServed()
+	p.wiki.SetRepo(name)
 	p.wiki.SetLanguage(p.wantedLanguage())
 	p.wiki.Refused().Subscribe(p.refused.Publish)
-	p.store = omnifs.NewUploadsFS(gql.New(b.Endpoint, b.Token))
 	p.access, p.accessErr, p.accessIn = wikifs.Access{}, nil, false
 	p.drafts, p.draftsErr, p.draftsIn, p.draftsSoon = nil, nil, false, false
-	p.created = map[files.Ref]bool{}
+	p.created = map[files.Ref]int{}
 	p.schema, p.groups = nil, nil
 	p.settled, p.saving = nil, map[string]int{}
 	p.timers, p.moves, p.waiting, p.bringing = nil, nil, nil, false
-	p.people, p.askMe = map[string]string{}, false
-	p.left = map[place]int{}
+	p.jobs = translating{mine: map[string]bool{}}
+	p.tongues.forget()
 	p.docs.DropReviews()
 	p.closeReviews()
+	p.closeQuestions()
+	p.guides = guideDialogs{}
 	p.syncDrafts()
+	p.search.connected()
 	p.useRef("")
+	p.syncRepos()
 }
 
 // start asks the server for everything the page shows, the first time it is
@@ -377,16 +438,19 @@ func (p *Page) start() {
 }
 
 func (p *Page) load() {
+	p.loadRepos() // which listens for changes, once it is known where
 	p.loadAccess()
 	p.loadDrafts()
 	p.loadSchema()
 	p.loadPages()
-	p.listen()
 	p.sync() // it says that it loads
 }
 
 func (p *Page) close() {
+	p.closed = true
+	p.leaveServed()
 	p.dropSigning()
+	p.assist.drop()
 	if p.stopLive != nil {
 		p.stopLive()
 		p.stopLive = nil
@@ -405,10 +469,11 @@ func (p *Page) close() {
 // target and the channel change. Open tabs close without a question, so callers
 // go through guard.
 func (p *Page) useRef(ref files.Ref) {
+	p.assist.drop()
 	p.docs.CloseAllEditors()
 	p.ref, p.view = ref, p.wiki.At(ref)
 	p.wiki.SetDraft(ref)
-	p.problems, p.missing, p.general = map[string]*notice{}, nil, nil
+	p.problems, p.missing, p.general, p.unread = map[string]*notice{}, nil, nil, nil
 	p.newRef, p.opening = true, opening{}
 	p.reading, p.wanted = map[string]bool{}, ""
 	p.pictures, p.sending = nil, nil
@@ -436,7 +501,7 @@ func (p *Page) applyMode() {
 	on := p.canEdit()
 	p.checks.Store(on)
 	if on {
-		p.docs.UseCollab(p.bind.Relay, gql.New(p.bind.Endpoint, p.bind.Token))
+		p.docs.UseCollab(p.relay(), gql.New(p.bind.Endpoint, p.bind.Token))
 	} else {
 		p.docs.UseCollab(nil, nil)
 	}
@@ -447,7 +512,12 @@ func (p *Page) applyMode() {
 
 // channel is the co-editing channel of a page: the draft, escaped so that it
 // holds no "/", then the page's path, which starts with one.
-func (p *Page) channel(pagePath string) string { return channelFor(p.ref, pagePath) }
+func (p *Page) channel(pagePath string) string {
+	if group := p.repoGroup(); group != "" {
+		return repoChannelFor(group, p.repos.name, p.ref, pagePath)
+	}
+	return channelFor(p.ref, pagePath)
+}
 
 func channelFor(ref files.Ref, pagePath string) string {
 	return "doc.wiki." + escapeSegment(string(ref)) + pagePath
@@ -460,10 +530,12 @@ func (p *Page) loadAccess() {
 	w.Access(func(a wikifs.Access, err error) {
 		could := p.canEdit()
 		p.access, p.accessErr, p.accessIn = a, err, true
+		p.aside.nobody = nil // they may be told who there is by now
 		if errors.Is(err, wikifs.ErrServerSwitched) {
 			return
 		}
 		p.applyMode()
+		p.assist.look()
 		if !could && p.canEdit() {
 			// The tabs opened for reading, without settings or co-editing.
 			active, open := p.active, p.docs.OpenPaths()
@@ -476,6 +548,7 @@ func (p *Page) loadAccess() {
 			}
 		}
 		p.bringWaiting()
+		p.firstJobs()
 		p.syncDrafts()
 		p.sync()
 	})
@@ -483,20 +556,63 @@ func (p *Page) loadAccess() {
 
 // loadPages reads the page list of the draft shown, for titles and links.
 func (p *Page) loadPages() {
-	ref := p.ref
-	p.wiki.LoadPages(ref, func(_ []wikifs.Page, err error) {
-		if p.ref != ref {
+	ref, w := p.ref, p.wiki
+	w.LoadPages(ref, func(_ []wikifs.Page, err error) {
+		if p.ref != ref || p.wiki != w {
 			return
 		}
 		if err != nil {
-			p.general = &notice{severity: inputs.NoticeError, text: "The list of pages could not be loaded: " + plain(err),
-				actions: []noticeAction{{"Try again", func() { p.general = nil; p.refresh() }}}}
+			p.listFailed(err)
 		} else {
+			p.unread = nil
 			p.docs.RefreshTitles()
 			p.markRow()
+			p.firstJobs()
 		}
 		p.sync()
 	})
+}
+
+// listFailure is why the list of pages could not be read.
+type listFailure struct {
+	err   error
+	after int // it shows once this list of drafts is in, as Page.draftsGot counts them
+}
+
+// listFailed takes a list of pages that could not be read. In a draft it may be that the
+// draft is gone, which the server does not say: the list of drafts does, and then
+// the bar says that alone.
+func (p *Page) listFailed(err error) {
+	if p.unread != nil {
+		p.unread.err = err
+		return
+	}
+	p.unread = &listFailure{err: err}
+	if p.ref != "" {
+		p.unread.after = p.draftsAsked + 1
+		p.soonDrafts()
+	}
+}
+
+func (p *Page) unreadNotice() *notice {
+	if p.unread == nil || p.draftsGot < p.unread.after {
+		return nil
+	}
+	return &notice{severity: inputs.NoticeError, text: "The list of pages could not be loaded: " + plain(p.unread.err),
+		actions: []noticeAction{{"Try again", func() { p.unread = nil; p.refresh() }}}}
+}
+
+// explorerFailed takes a folder that the explorer could not list: the bar says that.
+func (p *Page) explorerFailed(err error) bool {
+	var f listError
+	if !errors.As(err, &f) {
+		return false
+	}
+	if f.view == p.view { // else it is about a draft that was left meanwhile
+		p.listFailed(f.error)
+		p.sync()
+	}
+	return true
 }
 
 // markRow selects the row of the page in front in the explorer, when it has one
@@ -533,6 +649,7 @@ func (p *Page) pageRow() *inputs.TreeNode {
 // refresh reads everything again: after a reconnect, and on request.
 func (p *Page) refresh() {
 	p.wiki.Refresh()
+	p.loadRepos()
 	p.loadAccess()
 	p.loadDrafts()
 	if p.schema == nil {
@@ -550,6 +667,9 @@ func (p *Page) pages() []wikifs.Page {
 
 // PageTitle is a page's title, or for a page neither listed nor read its name.
 func (p *Page) PageTitle(pagePath string) string {
+	if wikifs.IsGuidePath(pagePath) {
+		return p.guideTitle(pagePath)
+	}
 	for _, pg := range p.pages() {
 		if pg.Path == pagePath && pg.Title != "" {
 			return pg.Title
@@ -558,7 +678,7 @@ func (p *Page) PageTitle(pagePath string) string {
 	if t := p.wiki.ReadTitle(pagePath, p.ref); t != "" {
 		return t
 	}
-	base := strings.TrimSuffix(path.Base(pagePath), ".md")
+	base := strings.TrimSuffix(path.Base(pagePath), wikifs.Ext(pagePath))
 	if base == "_index" || base == "index" {
 		if dir := path.Dir(pagePath); dir != "/" {
 			return path.Base(dir)
@@ -642,7 +762,11 @@ func (p *Page) openHome() {
 }
 
 // OpenHome goes to the wiki's front page, in the draft shown if there is one.
-func (p *Page) OpenHome() { p.OpenHref("/") }
+func (p *Page) OpenHome() {
+	p.start()
+	p.uncover()
+	p.openHrefFrom("", "/")
+}
 
 // openPath opens a page in a tab, at a heading when anchor names one.
 func (p *Page) openPath(pagePath, anchor string) {
@@ -715,6 +839,11 @@ func (p *Page) showMissing(pagePath string) {
 	if p.ref != "" {
 		where = "in the draft “" + p.draftName(p.ref) + "”"
 	}
+	if wikifs.IsDataFile(pagePath) || wikifs.IsAttachment(pagePath) {
+		p.missing = &notice{severity: inputs.NoticeWarning, text: "There is no file at " + pagePath + " " + where + "."}
+		p.sync()
+		return
+	}
 	n := &notice{severity: inputs.NoticeWarning, text: "There is no page at " + wikifs.CleanURL(wikifs.Slug(pagePath)) + " " + where + "."}
 	n.actions = append(n.actions, noticeAction{"Find a page", func() { p.openFind(lastWords(pagePath)) }})
 	if p.canEdit() {
@@ -724,26 +853,93 @@ func (p *Page) showMissing(pagePath string) {
 				p.openNew(path.Dir(dir), lastWords(pagePath), true)
 				return
 			}
+			if wikifs.IsDeck(pagePath) {
+				p.openNewDeck(dir, lastWords(pagePath))
+				return
+			}
 			p.openNew(dir, lastWords(pagePath), false)
 		}})
 	} else if p.access.Edit {
 		n.actions = append(n.actions, noticeAction{"Create it in a draft", p.openEdit})
 	}
 	if p.active == "" {
-		n.actions = append(n.actions, noticeAction{"Open the front page", func() { p.OpenHref("/") }})
+		n.actions = append(n.actions, noticeAction{"Open the front page", p.OpenHome})
 	}
 	p.missing = n
 	p.sync()
+	p.sayDeleted(pagePath)
+}
+
+// sayDeleted says, in the place of what the page says now, that the draft shown deletes
+// the published page at pagePath, and offers it back; or, for a page that only moved, leads
+// to it. A link can leave the folder of the language out of the path. It does nothing for
+// another path, and when the person went elsewhere before the answer.
+func (p *Page) sayDeleted(pagePath string) {
+	ref, view, active, said := p.ref, p.view, p.active, p.missing
+	if !p.canEdit() {
+		return
+	}
+	here := func() bool { return p.view == view && p.active == active && p.missing == said }
+	p.wiki.LoadPages("", func(pages []wikifs.Page, err error) {
+		in := path.Join(p.wiki.HomeFolder(), pagePath)
+		at := slices.IndexFunc(pages, func(pg wikifs.Page) bool { return pg.Path == pagePath || pg.Path == in })
+		if err != nil || at < 0 || !here() {
+			return
+		}
+		p.wiki.DraftDetail(ref, func(d wikifs.DraftDetail, err error) {
+			i := slices.IndexFunc(d.Changes, func(c wikifs.DraftChange) bool {
+				return c.Status == "D" && c.Path == pages[at].Path
+			})
+			if err != nil || i < 0 || !here() {
+				return
+			}
+			name := "“" + pages[at].Title + "”"
+			p.missing = &notice{severity: inputs.NoticeInfo}
+			if to := slices.IndexFunc(d.Changes, func(c wikifs.DraftChange) bool {
+				return c.Status == "A" && c.Version != "" && c.Version == d.Changes[i].OldVersion
+			}); to >= 0 { // the same text at another path
+				p.missing.text = name + " has moved in this draft. Readers have it here until the draft is published."
+				p.missing.actions = []noticeAction{{"Open it", func() { p.openPath(d.Changes[to].Path, "") }}}
+			} else {
+				p.missing.text = name + " is deleted in this draft. Readers have it until the draft is published."
+				p.missing.actions = []noticeAction{{"Restore", p.restoreDeleted(ref, d.Changes[i], name)}}
+			}
+			if p.active == "" {
+				p.missing.actions = append(p.missing.actions, noticeAction{"Open the front page", p.OpenHome})
+			}
+			p.sync()
+		})
+	})
+}
+
+// restoreDeleted brings the page called name back, which the draft deletes, and opens it. One that
+// somebody else brought back meanwhile is only opened.
+func (p *Page) restoreDeleted(ref files.Ref, deleted wikifs.DraftChange, name string) func() {
+	busy := false
+	return func() {
+		show := func() { p.openPath(deleted.Path, "") }
+		switch {
+		case busy:
+		case slices.ContainsFunc(p.pages(), func(pg wikifs.Page) bool { return pg.Path == deleted.Path }):
+			show()
+		default:
+			busy = true
+			p.sendRevert(ref, deleted, name+" is back", func(back bool) {
+				if busy = false; back && p.ref == ref {
+					show()
+				}
+			})
+		}
+	}
 }
 
 func isFolderPage(pagePath string) bool {
-	b := path.Base(pagePath)
-	return b == "_index.md" || b == "index.md"
+	return wikifs.IsFolderPage(pagePath)
 }
 
 // lastWords guesses a title from a path: "/guides/set-up.md" is "Set up".
 func lastWords(pagePath string) string {
-	s := strings.TrimSuffix(path.Base(pagePath), ".md")
+	s := strings.TrimSuffix(path.Base(pagePath), wikifs.Ext(pagePath))
 	if isFolderPage(pagePath) {
 		s = path.Base(path.Dir(pagePath))
 	}
@@ -791,9 +987,11 @@ func (p *Page) configureExplorer(fe *files.FileExplorer) {
 	if b, ok := core.FindByID(p.docs, "files-explorer-new-file").(*inputs.Button); ok {
 		b.SetTooltip("New page")
 	}
+	fe.IconFor = rowIcon
 	fe.OnRename = p.renameEntry
 	fe.OnMove = p.moveEntries
 	fe.OnDelete = p.deleteEntries
+	fe.DeleteQuestion, fe.DeleteWarnings = p.deleteQuestion, p.deleteWarnings
 	if p.opts.ConfigureExplorer != nil {
 		p.opts.ConfigureExplorer(fe)
 	}
@@ -810,20 +1008,44 @@ func (p *Page) followLink(from string, target core.LinkTarget) {
 		}
 	case core.LinkInternal:
 		p.openHrefFrom(from, target.Href)
+	case core.LinkApp:
+		if solo, ok := p.nav.(*soloRouter); ok { // else the application's router opens it
+			solo.visit(target.Href)
+		}
 	}
 }
 
 // OpenHref opens the page an internal link names, written from the root: a
-// clean URL, a slug or a path, with a heading after "#".
+// clean URL, a slug or a path, with a heading after "#". Before that "?draft=<id>" names
+// the draft to open it in; it asks about unsaved text first. In a wiki of several
+// repositories the link to a page of any but the first begins with the repository's
+// name, as the wiki's own tools and search write it.
 func (p *Page) OpenHref(href string) {
 	p.start()
+	if p.openInRepo(href) {
+		return
+	}
 	p.uncover()
+	if pl := parsePlace(href, false); pl.ref != "" {
+		p.follow(pl)
+		return
+	}
 	p.openHrefFrom("", href)
 }
 
 // openHrefFrom opens the page a link leads to when it is written in the page at from,
-// "" for the front page.
+// "" for the front page. A data file opens for who may edit it, and is downloaded for
+// others; an attachment is downloaded for everybody.
 func (p *Page) openHrefFrom(from, href string) {
+	if wikifs.IsAttachmentLink(href) || wikifs.IsDataLink(href) && !p.canEdit() {
+		p.fetch(from, href, func() { p.openLinked(from, href) }, nil)
+		return
+	}
+	p.openLinked(from, href)
+}
+
+// openLinked opens what a link leads to in a tab.
+func (p *Page) openLinked(from, href string) {
 	ref := p.ref
 	p.wiki.LoadPages(ref, func(pages []wikifs.Page, err error) {
 		if p.ref != ref {
@@ -838,9 +1060,12 @@ func (p *Page) openHrefFrom(from, href string) {
 			return
 		}
 		p.resolve(from, href, pages, func(pagePath string, err error) {
+			var moved *wikifs.ElsewhereError
 			switch {
 			case err == nil:
 				p.openPath(pagePath, anchor)
+			case errors.As(err, &moved):
+				p.visit(moved.Address)
 			case errors.Is(err, fs.ErrNotExist):
 				p.showMissing(guessPath(from, href))
 			default: // reading it says what is wrong
@@ -852,6 +1077,7 @@ func (p *Page) openHrefFrom(from, href string) {
 
 // Update runs what background work left for the UI goroutine.
 func (p *Page) Update() {
+	p.closed = false // it is on the screen, perhaps again
 	p.start()
 	p.poll()
 }
@@ -868,6 +1094,7 @@ func (p *Page) poll() {
 		fn()
 	}
 	p.wiki.Poll()
+	p.pollRepos()
 	p.lookUpMe()
 	if n, c := p.docs.Narrow(), p.docs.HasComments(); p.bar != nil && (n != p.bar.narrow || c != p.bar.comments) {
 		if p.bar.comments = c; n != p.bar.narrow {

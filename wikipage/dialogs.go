@@ -124,8 +124,8 @@ type reviewDialogs struct {
 	served  map[string]string // the plugin's screens by kind, nil until asked
 	waiting []func()          // runs when served is in
 
-	revisions   []wikifs.Revision
-	historyView ServedView
+	// versionAsked counts the versions opened; only the last one shows.
+	versionAsked int
 
 	signs    wikifs.SignatureState
 	signRef  files.Ref
@@ -137,8 +137,18 @@ type reviewDialogs struct {
 }
 
 func (p *Page) closeReviews() {
-	for _, id := range []string{"wiki-history-dialog", "wiki-sign-dialog"} {
+	for _, id := range []string{"wiki-version-dialog", "wiki-sign-dialog", "wiki-compare-dialog"} {
 		p.dialog(id).Close()
+	}
+	p.closeServed()
+}
+
+// closeQuestions closes what asks the person something, without an answer: it was about
+// another repository or server.
+func (p *Page) closeQuestions() {
+	p.ask.answered = true
+	for _, id := range []string{"wiki-ask-dialog", "wiki-edit-dialog", "wiki-new-dialog", "wiki-guide-add-dialog"} {
+		p.closeDialog(id)
 	}
 }
 
@@ -185,32 +195,6 @@ func (p *Page) mount(kind, slot string, own func(map[string]func()) ServedView, 
 	return v
 }
 
-// draftText makes a draft's row readable: a screen's labels hold text.
-func (p *Page) draftText(row map[string]any) map[string]any {
-	out := map[string]any{}
-	for k, v := range row {
-		out[k] = v
-	}
-	if list, ok := row["pages"].([]any); ok {
-		names := []string{}
-		for _, v := range list {
-			if s, ok := v.(string); ok {
-				names = append(names, p.PageTitle("/"+strings.TrimPrefix(s, "/")))
-			}
-		}
-		out["pages"] = strings.Join(names, ", ")
-	}
-	if n, ok := row["errors"].(float64); ok {
-		out["errors"] = itoa(int(n))
-	}
-	for _, k := range []string{"created", "updated"} {
-		if s, ok := row[k].(string); ok {
-			out[k] = shortTime(s)
-		}
-	}
-	return out
-}
-
 // zone is the time zone times show in: the person's. The server answers some in
 // UTC and some in its own zone.
 var zone = time.Local
@@ -233,79 +217,18 @@ func (p *Page) showButton(v core.Widget, id string, on bool) {
 	}
 }
 
-// openHistory lists the saved versions of the page in front.
-func (p *Page) openHistory() {
-	file, ref := p.active, p.ref
-	if file == "" {
-		return
-	}
-	p.review.revisions = nil
-	setRows(p.historyList(), nil)
-	p.find("wiki-history-view").SetVisible(false)
-	p.dialog("wiki-history-dialog").Title = "History of “" + p.PageTitle(file) + "”"
-	p.label("wiki-history-note", "Loading…")
-	p.dialog("wiki-history-dialog").OpenIn(p)
-	w := p.wiki
-	p.withViews(func() {
-		w.History(ref, file, func(list []wikifs.Revision, err error) {
-			if p.wiki != w || p.ref != ref || p.active != file {
-				return
-			}
-			if err != nil {
-				p.label("wiki-history-note", "The history could not be read: "+plain(err))
-				return
-			}
-			if len(list) == 0 {
-				p.label("wiki-history-note", "This page has no history yet.")
-				return
-			}
-			p.label("wiki-history-note", "")
-			if p.review.historyView == nil {
-				p.review.historyView = p.mount("history", "wiki-history-view", newHistoryDetail, nil)
-			}
-			p.review.revisions = list
-			rows := make([]string, len(list))
-			for i, r := range list {
-				first, _, _ := strings.Cut(r.Message, "\n")
-				if r.Author != "" {
-					first = r.Author + " · " + first
-				}
-				rows[i] = strings.TrimSpace(shortTime(r.Date) + "  " + first)
-			}
-			setRows(p.historyList(), rows)
-			selectRow(p.historyList(), 0)
-		})
-	})
-}
-
-func (p *Page) historyList() *inputs.Tree {
-	return p.lookup("wiki-history-list").(*inputs.Tree)
-}
-
-func (p *Page) revisionPicked(n *inputs.TreeNode) {
-	i := rowOf(p.historyList(), n)
-	if i < 0 || i >= len(p.review.revisions) || p.review.historyView == nil {
-		return
-	}
-	r := p.review.revisions[i]
-	p.find("wiki-history-view").SetVisible(true)
-	when := shortTime(r.Date)
-	if r.Author != "" {
-		when += " by " + r.Author
-	}
-	p.review.historyView.SetRow(map[string]any{"message": strings.TrimSpace(r.Message) + "\n" + when, "diff": r.Diff})
-}
-
 // noSigning is why Sign is off where the host cannot have the person sign in
 // again.
 const noSigning = "Signing needs you to sign in again at that moment, which this application cannot ask for yet."
 
 // openSignatures shows who signed the draft and who still has to.
-func (p *Page) openSignatures() {
-	if p.ref == "" {
+func (p *Page) openSignatures() { p.signaturesOf(p.ref) }
+
+func (p *Page) signaturesOf(ref files.Ref) {
+	if ref == "" {
 		return
 	}
-	p.review.signRef = p.ref
+	p.review.signRef = ref
 	p.find("wiki-sign-view").SetVisible(false)
 	p.label("wiki-sign-note", "Loading…")
 	p.dialog("wiki-sign-dialog").OpenIn(p)
@@ -478,7 +401,7 @@ func (p *Page) sign() {
 	ref := p.review.signRef
 	p.askFirst(question{title: "Sign " + count(len(pages), "page") + "?",
 		body: "As " + title + " you approve these pages as they are in this draft:\n" + b.String() + "\nYou are asked to sign in again to confirm that it is you.",
-		ok:   "Sign", onOK: func() { p.sendSignature(ref, title, pages) }})
+		ok:   "Sign", draft: ref, onOK: func() { p.sendSignature(ref, title, pages) }})
 }
 
 // sendSignature has the person sign in again and sends their signature with the
@@ -584,7 +507,7 @@ func (p *Page) withdraw() {
 	if len(mine) == 0 || p.review.signOld || p.review.signing {
 		return
 	}
-	p.askFirst(question{title: "Withdraw your signature?", body: "It is taken back from " + count(len(mine), "page") + ". You can sign again later.", ok: "Withdraw", onOK: func() {
+	p.askFirst(question{title: "Withdraw your signature?", body: "It is taken back from " + count(len(mine), "page") + ". You can sign again later.", draft: ref, ok: "Withdraw", onOK: func() {
 		left, failed := len(mine), ""
 		for _, file := range mine {
 			w.WithdrawSignature(ref, file, func(err error) {
@@ -605,7 +528,7 @@ func (p *Page) requestSignatures() {
 	if p.review.signOld || p.review.signing {
 		return
 	}
-	p.askFirst(question{title: "Ask for signatures?", body: "Everybody who still has to sign gets an email. Changing a page afterwards ends the signatures on it.", ok: "Ask", onOK: func() {
+	p.askFirst(question{title: "Ask for signatures?", body: "Everybody who still has to sign gets an email. Changing a page afterwards ends the signatures on it.", draft: ref, ok: "Ask", onOK: func() {
 		w.RequestSignatures(ref, func(failed []string, err error) {
 			if p.wiki != w || p.review.signRef != ref {
 				return

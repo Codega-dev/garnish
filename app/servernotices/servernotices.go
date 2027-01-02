@@ -43,7 +43,8 @@ func NewSource() *gqlsource.Source {
 		OrderBy: []gqlsource.OrderClause{
 			{Field: "createdAt", Direction: "DESC"},
 		},
-		PageSize: 20,
+		PageSize:  20,
+		ShownOnly: true,
 	})
 	return src
 }

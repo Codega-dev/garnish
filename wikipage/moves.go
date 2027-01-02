@@ -27,10 +27,14 @@ type change struct {
 // renameEntry is the explorer's Rename: name is the new file or folder name.
 func (p *Page) renameEntry(e files.FileEntry, name string) error {
 	name = strings.TrimSpace(name)
-	if !e.IsDir && !strings.HasSuffix(name, ".md") {
-		name += ".md"
+	ext := wikifs.Ext(e.Name) // a page stays the kind of file it is
+	if wikifs.IsDataFile(e.Path) {
+		ext = path.Ext(e.Path)
 	}
-	if name == "" || name == ".md" || strings.ContainsAny(name, "/\\") {
+	if named := strings.HasSuffix(name, ext) || wikifs.IsDataFile(e.Path) && wikifs.IsDataFile(name); !e.IsDir && !named {
+		name += ext
+	}
+	if name == "" || name == ext || strings.ContainsAny(name, "/\\") {
 		p.opts.Notify.Error(moveTopic, "That is no name for a page.")
 		return nil
 	}
@@ -50,7 +54,7 @@ func (p *Page) moveEntries(es []files.FileEntry, dir string) error {
 }
 
 // guideIsAFile says why nothing moves in a guide.
-const guideIsAFile = "The sections of a guide and their order are in the guide’s own file in the repository. They cannot be changed here."
+const guideIsAFile = "The sections of a guide and their order are changed in the guide itself: open it with Guides… in the menu."
 
 // pagesOf are rows of the page list as the pages and folders they are. false, after
 // saying why, when one is a section of a guide.
@@ -81,6 +85,33 @@ func (p *Page) relocate(rows []files.FileEntry, to func(files.FileEntry) string)
 	}
 	p.gather(c, es, func(e files.FileEntry, pagePath string) string {
 		return to(e) + strings.TrimPrefix(pagePath, e.Path)
+	})
+}
+
+// deleteQuestion is what the explorer asks before it deletes rows from the draft. "" leaves
+// its own question, that it cannot be undone: for pages that are only in the draft.
+func (p *Page) deleteQuestion(rows []files.FileEntry) string {
+	if p.onlyInDraft(rows) {
+		return ""
+	}
+	return "Delete " + count(len(rows), "item") + "?"
+}
+
+// deleteWarnings says what of the rows can be restored, as long as there is the draft: what is
+// published, without what the draft changed in it. It is a line of its own, as the explorer
+// cuts a long one.
+func (p *Page) deleteWarnings(rows []files.FileEntry) []string {
+	if p.onlyInDraft(rows) {
+		return nil
+	}
+	return []string{"Only what is published can be restored."}
+}
+
+// onlyInDraft reports whether all rows are pages that are only in the draft.
+func (p *Page) onlyInDraft(rows []files.FileEntry) bool {
+	return !slices.ContainsFunc(rows, func(e files.FileEntry) bool {
+		file, ok := p.wiki.RowPage(e, p.ref)
+		return !ok || e.IsDir || !p.wiki.OnlyInDraft(p.ref, file)
 	})
 }
 
@@ -219,7 +250,7 @@ func (p *Page) askAboutLinks(c *change, links []wikifs.InboundLink) {
 		}
 		b.WriteString("• “" + l.Text + "” on " + p.PageTitle(l.From) + "\n")
 	}
-	q := question{title: "Change " + count(len(links), "link") + " too?", ok: "Move and change the links"}
+	q := question{title: "Change " + count(len(links), "link") + " too?", draft: p.ref, ok: "Move and change the links"}
 	q.body = "Other pages link to " + c.what + ":\n" + b.String() + "\nMoving it changes these links in the same save."
 	if c.verb == "delete" {
 		q.title, q.ok = "Remove "+count(len(links), "link")+" too?", "Delete and remove the links"
@@ -320,6 +351,9 @@ func (p *Page) apply(c *change, first []files.BatchOp) {
 			done = "Deleted "
 		}
 		p.opts.Notify.Success(moveTopic, done+c.what)
+		if _, gone := c.pages[front]; gone && c.verb == "delete" {
+			p.sayDeleted(front)
+		}
 	})
 }
 

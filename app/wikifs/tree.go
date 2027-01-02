@@ -12,7 +12,7 @@ import (
 
 // Page is one page of a tree, for a link picker.
 type Page struct {
-	Path   string // FS path, "/dir/page.md"
+	Path   string // FS path, "/dir/page.md" or "/dir/deck.ss"
 	Title  string
 	Slug   string // "dir/page"
 	URL    string // clean URL, "/dir/page/"
@@ -54,6 +54,9 @@ type wikiTree struct {
 	// (guides.go).
 	rows   map[string]string
 	guides map[string][]Guide
+	// data are the FS paths of a draft's data files, sorted, those of every language
+	// (data.go).
+	data []string
 }
 
 // home is the folder that "/" shows: the language's own in a wiki with languages.
@@ -91,12 +94,12 @@ type flight struct{ waiters []func(*wikiTree, error) }
 
 // isIndex reports whether a slug names a folder page.
 func isIndex(slug string) bool {
-	b := path.Base(slug)
+	b := fileName(slug)
 	return b == "_index" || b == "index"
 }
 
 func newPage(slug, title string, hidden bool) Page {
-	return Page{Path: "/" + slug + ".md", Title: title, Slug: slug, URL: CleanURL(slug), Hidden: hidden}
+	return Page{Path: SlugPath(slug), Title: title, Slug: slug, URL: CleanURL(slug), Hidden: hidden}
 }
 
 // add files the nodes into dir, the FS folder at depth path segments deep.
@@ -113,9 +116,8 @@ func (t *wikiTree) add(dir string, depth int, nodes []treeNode) {
 		}
 		folder := len(n.Children) > 0 || n.Slug == "" || isIndex(n.Slug)
 		if !folder {
-			name := path.Base(n.Slug) + ".md"
-			p := "/" + n.Slug + ".md"
-			l.entries = append(l.entries, files.FileEntry{Path: p, Name: name, Label: n.Title, Dimmed: n.Hidden})
+			p := SlugPath(n.Slug)
+			l.entries = append(l.entries, files.FileEntry{Path: p, Name: path.Base(p), Label: n.Title, Dimmed: n.Hidden})
 			t.pages = append(t.pages, newPage(n.Slug, n.Title, n.Hidden))
 			continue
 		}
@@ -129,7 +131,7 @@ func (t *wikiTree) add(dir string, depth int, nodes []treeNode) {
 		}
 		sub := &dirListing{}
 		if slug := n.pageSlug(); slug != "" {
-			sub.page = "/" + slug + ".md"
+			sub.page = SlugPath(slug)
 			t.pages = append(t.pages, newPage(slug, n.Title, n.Hidden))
 		}
 		if n.Shadowed != "" {
@@ -190,6 +192,7 @@ func (w *WikiFS) fetchTree(c conn, ref files.Ref, lang string, whole bool) (*wik
 		Root      *treeNode  `json:"root"`
 		Lang      string     `json:"lang"`
 		Languages []Language `json:"languages"`
+		Data      []string   `json:"data"`
 	}
 	req := map[string]any{"draft": string(ref), "include_hidden": true}
 	if lang != "" {
@@ -197,6 +200,9 @@ func (w *WikiFS) fetchTree(c conn, ref files.Ref, lang string, whole bool) (*wik
 	}
 	if whole {
 		req["files"] = true
+	}
+	if ref != "" {
+		req["data"] = true // they are listed where they can be edited
 	}
 	if err := w.call(c, "tree", req, &out); err != nil {
 		return nil, err
@@ -213,7 +219,7 @@ func (w *WikiFS) fetchTree(c conn, ref files.Ref, lang string, whole bool) (*wik
 	t.complete = w.isModern(c, (yes || out.Root != nil || len(out.Languages) > 0) && !no)
 	if out.Root != nil {
 		if slug := out.Root.pageSlug(); slug != "" {
-			root.page = "/" + slug + ".md"
+			root.page = SlugPath(slug)
 			t.pages = append(t.pages, newPage(slug, out.Root.Title, out.Root.Hidden))
 		}
 		if out.Root.Shadowed != "" {
@@ -237,6 +243,11 @@ func (w *WikiFS) fetchTree(c conn, ref files.Ref, lang string, whole bool) (*wik
 		break
 	}
 	t.add("/", 0, out.Nodes)
+	for _, p := range out.Data {
+		t.data = append(t.data, cleanPath(p))
+	}
+	t.addData()
+	t.nameDecks()
 	return t, nil
 }
 
@@ -495,6 +506,25 @@ func (w *WikiFS) CachedPages(ref files.Ref) ([]Page, bool) {
 		return slices.Clone(st.tree.pages), true
 	}
 	return nil, false
+}
+
+// OnlyInDraft reports whether the page at p is new in the draft ref: it is not published, and
+// was not moved there either. It asks nothing of the server, and is false when that is not
+// known: while one of the two lists is not loaded or out of date, and while a published page
+// is gone from the draft, which may be at p now.
+func (w *WikiFS) OnlyInDraft(ref files.Ref, p string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	published, draft := w.trees[""], w.trees[ref]
+	if published == nil || !published.fresh || draft == nil || !draft.fresh {
+		return false
+	}
+	in := make(map[string]bool, len(draft.tree.pages))
+	for _, pg := range draft.tree.pages {
+		in[pg.Path] = true
+	}
+	p = cleanPath(p)
+	return in[p] && !slices.ContainsFunc(published.tree.pages, func(pg Page) bool { return pg.Path == p || !in[pg.Path] })
 }
 
 // LoadPages is CachedPages after fetching the tree if it is out of date.

@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -132,22 +133,25 @@ func TestRealWikiEntry(t *testing.T) {
 		t.Errorf("the draft has %q", src)
 	}
 
-	// The plugin serves its screens, and garnish draws them.
+	// The plugin serves its screens, and garnish draws them: the signatures here, the others
+	// wherever the wiki shows them.
 	views, err := servedByPlugin(t, srv)
-	if err != nil || len(views) != 3 {
-		t.Fatalf("the plugin serves %v, %v", views, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, kind := range views {
-		if _, err := w.servedView(kind[0], kind[1], map[string]func(){}); err != nil {
-			t.Errorf("the plugin's %s screen: %v", kind[0], err)
-		}
+	at := slices.IndexFunc(views, func(v [2]string) bool { return v[0] == "signatures" })
+	if at < 0 {
+		t.Fatalf("no signatures among the %d screens of the plugin", len(views))
+	}
+	if _, err := w.servedView(views[at][0], views[at][1], map[string]func(){}); err != nil {
+		t.Errorf("the plugin's screen of the signatures: %v", err)
 	}
 	pick("Drafts…")
-	until("the list of drafts", func() bool { return visible("wiki-draft-more") != nil })
-	press("wiki-draft-more")
+	until("the list of drafts", func() bool { return visible("wiki-listed-name") != nil })
+	press("wiki-listed-more")
 	until("the plugin's drafts screen", func() bool { return visible("wiki-drafts-served") != nil })
 	until("the draft in it", func() bool {
-		l, _ := core.FindByID(w, "wiki-drafts-name").(*inputs.Label)
+		l, _ := core.FindByID(w, "wiki-listed-name").(*inputs.Link)
 		return l != nil && l.Text == "From garnish"
 	})
 	var shown []string
@@ -185,7 +189,7 @@ func TestRealWikiEntry(t *testing.T) {
 	}
 
 	// The row's buttons reach the wiki's commands.
-	press("wiki-draft-discard")
+	press("wiki-listed-discard")
 	until("the question", func() bool {
 		l, _ := core.FindByID(w, "wiki-ask-body").(*inputs.Label)
 		return l != nil && strings.Contains(l.Text, "cannot be undone")

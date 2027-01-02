@@ -62,13 +62,24 @@ func TestRealWiki(t *testing.T) {
 		{"a stale save and its merge", (*story).merges},
 		{"comments and suggestions arrive live", (*story).review},
 		{"what a reader may not do", (*story).readerLimits},
+		{"looking after a draft in the list", (*story).listsDrafts},
 		{"publishing is refused, then done", (*story).publishes},
+		{"an earlier version comes back", (*story).restores},
 		{"a rename takes comments and links along", (*story).renames},
 		{"an account without a name cannot sign", (*story).cannotSign},
 		{"signing a page", (*story).signs},
 		{"omni restarts", (*story).restarts},
 		{"signing out and in", (*story).signsOutAndIn},
-		{"a second language and a guide", (*story).speaks}, // the last: the wiki is another one after it
+		{"a link to a file gives it", (*story).linksToFiles},
+		{"a deleted page comes back", (*story).restoresAPage},
+		{"another draft after one that is gone", (*story).losesADraft},
+		{"a draft is published while somebody is asked about it", (*story).publishedMeanwhile},
+		{"the file of a new page is named", (*story).namesAFile},
+		{"somebody is named in a comment", (*story).mentions},
+		{"a list of questions is answered", (*story).answersAList}, // the server can search from now on
+		{"a second language and a guide", (*story).speaks},         // the wiki is another one after it
+		{"a guide is changed, printed in part and published", (*story).guides},
+		{"a second repository", (*story).addsARepository}, // and another again
 	} {
 		if !t.Run(step.name, func(t *testing.T) { s.at(t); step.do(s) }) {
 			t.Fatal("the later steps need this one") // each builds on the one before
@@ -170,27 +181,6 @@ func (r *rig) point(text string, off int) (x, y int) {
 		r.draw()
 	}
 	return b.X + p.X + 1, b.Y + p.Y - ed.ScrollOffset() + 8
-}
-
-// keys types text as a keyboard does, into whatever has the focus.
-func (r *rig) keys(text string) {
-	for _, c := range text {
-		r.in.Type(string(c))
-		r.frame()
-	}
-}
-
-func (r *rig) key(k core.Key, mods ...core.Key) {
-	for _, m := range mods {
-		r.in.SetKey(m, true)
-	}
-	r.in.SetKey(k, true)
-	r.frame()
-	r.in.SetKey(k, false)
-	for _, m := range mods {
-		r.in.SetKey(m, false)
-	}
-	r.frame()
 }
 
 // typeAt clicks at a place in the text and types there.
@@ -791,6 +781,14 @@ func (s *story) readerLimits() {
 	}
 }
 
+// sayStop is what the plugin's page says is in the way of a draft, "" before it is there.
+func (r *rig) sayStop() string {
+	if !r.servedOpen() || r.p.servedPage.view.Missing() || !r.visible("wiki-send-stop") {
+		return ""
+	}
+	return r.text("wiki-send-stop")
+}
+
 func (s *story) publishes() {
 	s.pat = s.enter("pat", Options{})
 	pat, eli := s.pat, s.eli
@@ -798,8 +796,11 @@ func (s *story) publishes() {
 	const page = "/guides/watch.md"
 	pat.chooseDraft(s.draft, "/_index.md")
 	pat.press("wiki-publish")
-	pat.press("wiki-ask-ok")
-	pat.until("the refusal", func() bool { return strings.Contains(pat.notice(), "Accept or reject the suggested edits first") })
+	pat.until("what is in the way", func() bool { return strings.Contains(pat.sayStop(), "Suggested edits") })
+	if pat.p.button("wiki-send-ok").Enabled {
+		s.Error("a draft with suggestions can be published")
+	}
+	pat.row(pat.widget("wiki-send-list").(*inputs.Tree), pat.rows("wiki-send-list")[1]) // under "Suggested edits"
 	pat.showing(page)
 	if src := s.srv.Published("guides/watch.md"); !strings.Contains(src, "Keep the light.") {
 		s.Errorf("a refused publish changed the published page: %q", src)
@@ -814,7 +815,8 @@ func (s *story) publishes() {
 	pat.until("nothing left on Pat's screen", func() bool { return len(pat.ed().Suggestions()) == 0 })
 	pat.until("the bar to say so", func() bool { return pat.text("wiki-status") == "No errors" })
 	pat.press("wiki-publish")
-	pat.press("wiki-ask-ok")
+	pat.until("the check", func() bool { return pat.servedOpen() && !pat.p.servedPage.view.Missing() })
+	pat.press("wiki-send-ok")
 	pat.until("the published pages", func() bool { return pat.p.ref == "" && pat.p.active == page })
 	pat.until("the new text", func() bool { return strings.Contains(pat.ed().Source(), "great light on.") })
 	if src := s.srv.Published("guides/watch.md"); !strings.Contains(src, "the great light on.") || strings.Contains(src, "Keep") || strings.Contains(src, "very") {
@@ -1026,14 +1028,19 @@ func (s *story) signsOutAndIn() {
 
 func (s *story) speaks() {
 	for file, text := range map[string]string{
-		"en/_index.md": doc("Crew", "See the [ropes](/ropes/)."), "de/_index.md": doc("Mannschaft", "Siehe [Taue](/ropes/) und [Farbe](/paint/)."),
-		"en/ropes.md": doc("Ropes", "Coil them."), "de/ropes-de.md": doc("Taue", "Aufrollen."),
+		"de/_index.md": doc("Mannschaft", "Siehe [Taue](/ropes/) und [Farbe](/paint/)."),
+		"en/ropes.md":  doc("Ropes", "Coil them."), "de/ropes-de.md": doc("Taue", "Aufrollen."),
 		"en/paint.md": doc("Paint", "Blue."),
 		"en/book.md":  doc("Crew book", "For all."), "de/book.md": doc("Handbuch", "Für alle."),
 		"books/book.manifest": "# On board\n/ropes.md\n## Colours\npaint.md\n",
 	} {
 		s.srv.Push(file, text)
 	}
+	s.srv.Push("en/_index.md", doc("Crew", "See the [ropes](/ropes/)."))
+	s.emma.until("the wiki to have what was pushed", func() bool {
+		code, _ := s.srv.Call("rita", "page", map[string]any{"path": "en/_index.md"}, nil)
+		return code == http.StatusOK
+	})
 	s.srv.Speak("en,de")
 	browser.SetHistory(&fakeHistory{url: "#/", fn: func(string) {}})
 	r := s.enter("rita", solo())

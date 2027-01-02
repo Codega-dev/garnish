@@ -26,6 +26,9 @@ import (
 // plus Reload where it was built from source), binds the toolbar with
 // SetEditor, and wires the comment source over the editor's store.
 //
+// A document whose text people may write themselves can be shown as that text instead
+// (offerSource, ShowSource).
+//
 // Between toolbar and sheet are the controls for suggested edits, for a document
 // whose suggestions are stored (offerSuggesting): a bar while there are any, and
 // a note on what can be suggested while the mode is on.
@@ -47,6 +50,14 @@ type ProseTabPane struct {
 	// counted is how many there were when they were last looked at.
 	open    bool
 	counted int
+	source  sourceView
+	onLink  func(core.LinkTarget) // the host's (Options.OnLink), nil for none
+}
+
+func (p *ProseTabPane) followLink(t core.LinkTarget) {
+	if p.onLink != nil {
+		p.onLink(t)
+	}
 }
 
 // NewProseTabPane builds a prose tab pane: an unbound toolbar above a
@@ -55,6 +66,10 @@ type ProseTabPane struct {
 func NewProseTabPane(id string) *ProseTabPane {
 	p := &ProseTabPane{BaseWidget: core.NewBaseWidget(id)}
 	p.Build()
+	// The designer writes an icon's size as a number, which would not follow the theme.
+	for _, name := range []string{"-show-source", "-show-comments"} {
+		core.FindByID(p, id+name).(*inputs.Button).SetIconSize(theme.Active().Tokens.Space(theme.IconUnitMd))
+	}
 	// The margin is narrow, and the count beside its filter can need two lines.
 	if count, ok := core.FindByID(p, id+"-comments.thread-count").(*inputs.Label); ok {
 		count.Wrap = true
@@ -62,6 +77,7 @@ func NewProseTabPane(id string) *ProseTabPane {
 		core.FindByID(p, id+"-comments.thread-bar").Base().SetLayoutCrossAlign(core.AlignCenter)
 	}
 	p.OnUpdate = func() {
+		p.syncSource()
 		p.syncSuggestions()
 		p.fitCanvas()
 		core.FindByID(p, id+"-meta-rule").Base().SetVisible(p.page && p.Meta().OwnVisible())
@@ -166,7 +182,7 @@ func (p *ProseTabPane) syncSuggestions() {
 	}
 	p.seen.stale, p.seen.sel, p.seen.suggesting = false, ed.Selection, ed.Suggesting
 	list := p.placed()
-	p.part("").Base().SetVisible(p.offered && len(list) > 0)
+	p.part("").Base().SetVisible(p.offered && len(list) > 0 && !p.source.on)
 	note := p.part("-note").(*inputs.Notice)
 	note.SetVisible(p.offered && ed.Suggesting)
 	if len(list) == 0 {

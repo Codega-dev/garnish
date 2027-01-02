@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/discussion"
 	"example.com/garnish/app/discussion/ticketsource"
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
@@ -506,31 +506,9 @@ func nameHasPrefix(name, q string) bool {
 	return false
 }
 
-// WriteMentions rewrites each picked "@Name" in text to the GLFM link
-// `[@Name](user:<id>)`. Longer names win so "@Anna" is not eaten by "@Ann".
+// WriteMentions is discussion.WriteMentions.
 func WriteMentions(text string, mentions []inputs.Mention) string {
-	ms := append([]inputs.Mention(nil), mentions...)
-	sort.SliceStable(ms, func(i, j int) bool { return len(ms[i].Name) > len(ms[j].Name) })
-	var alts []string
-	ids := map[string]string{}
-	for _, m := range ms {
-		if m.ID == "" || m.Name == "" {
-			continue
-		}
-		if _, dup := ids["@"+m.Name]; dup {
-			continue
-		}
-		ids["@"+m.Name] = m.ID
-		alts = append(alts, regexp.QuoteMeta("@"+m.Name))
-	}
-	if len(alts) == 0 {
-		return text
-	}
-	// One pass, longest alternative first: a rewritten link is never
-	// re-scanned, so "@Ann" cannot eat the front of "@Anna".
-	return regexp.MustCompile(strings.Join(alts, "|")).ReplaceAllStringFunc(text, func(m string) string {
-		return "[" + m + "](user:" + ids[m] + ")"
-	})
+	return discussion.WriteMentions(text, mentions)
 }
 
 // onAttach asks the host for a file and stages its name with the next

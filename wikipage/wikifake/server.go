@@ -30,6 +30,9 @@ type Draft struct {
 	Signatures    map[string]any // the row's signatures, nil when none are needed
 	Review        map[string]any // the row's review
 	Comments      string
+	Assignee      string
+	Thread        []map[string]any // the comments as the plugin answers them one by one
+	Schedule      map[string]any   // the row's schedule, nil without one
 }
 
 // Request is one call the fake received.
@@ -44,16 +47,18 @@ type Server struct {
 	URL  string // the origin
 	Subs wstest.Server
 
-	mu      sync.Mutex
-	srv     *httptest.Server
-	Pages   map[string]map[string]string // draft ("" published) → path → source
-	Drafts  map[string]*Draft
-	Access  map[string]any // wiki.access's answer
-	Schema  string         // wiki.meta_schema's answer
-	History []map[string]any
-	Signs   map[string]any // wiki.signatures.state's answer
-	Views   []map[string]string
-	Images  map[string][]byte // by repo path, every draft alike
+	mu       sync.Mutex
+	srv      *httptest.Server
+	Pages    map[string]map[string]string // draft ("" published) → path → source
+	Drafts   map[string]*Draft
+	Access   map[string]any // wiki.access's answer
+	Schema   string         // wiki.meta_schema's answer
+	History  []map[string]any
+	Archived []map[string]any // the PDFs wiki.history names beside them
+	Signs    map[string]any   // wiki.signatures.state's answer
+	Views    []map[string]string
+	Images   map[string][]byte // by repo path, every draft alike
+	Sites    map[string][]byte // the pictures of other sites, by address
 	// ReadOnly answers as the plugin does over its server backend, which only
 	// reads: what needs more is refused, and Images are files of the Files store.
 	ReadOnly bool
@@ -74,6 +79,8 @@ type Server struct {
 	// answers with a review name the people in it, as the plugin does; nobody may
 	// read Users beyond asking who they are, as with the wiki's own roles.
 	Names map[string]string
+	// People are the accounts wiki.people answers, by name.
+	People []map[string]string
 	// NoNames answers reviews as the plugin did before it named people.
 	NoNames bool
 	// ReviewDown, when set, is why reviews cannot be written: the review handlers
@@ -82,22 +89,52 @@ type Server struct {
 	// Languages are the language folders (WIKI_LANGUAGE_FOLDERS), the default first;
 	// none for a wiki with one language.
 	Languages []string
-	// Guides are the guide files by path; none for a wiki whose menu is its folders.
+	// Guides are guide files by path, for the published pages and every draft: the first
+	// call puts them in Pages. None for a wiki whose menu is its folders.
 	Guides map[string]string
+	// ChangeLogs are the guides that a publish asks about, by wiki.draft.publish's keys.
+	ChangeLogs []map[string]any
+	// Outline is wiki.pdf.outline's answer; nil: it is read from the headings or the guide.
+	Outline map[string]any
 	// Older are the translations that have not changed since their source did.
 	Older []string
+	// Model: the server can translate. Each question about its jobs has them make one
+	// translation more, unless StuckJobs. Unlucky are translations that fail, by path, with why.
+	Model     bool
+	StuckJobs bool
+	Unlucky   map[string]string
 	// NoLinks answers wiki.page as the plugin did before it followed links.
 	NoLinks bool
+	// Check are fields of wiki.draft.publish_check's answer beside those the fake
+	// works out itself.
+	Check map[string]any
+	// Models is chat.models' answer, nil for a server without the chat plugin. Improve
+	// is what its model makes of a text, and Heard what it hears in a recording.
+	Models  map[string]any
+	Improve func(text string) string
+	Heard   func(wav []byte) string
+	// Moved are the redirects out of these pages: an address without its outer slashes,
+	// and the application's address it leads to.
+	Moved map[string]string
+	// NoData answers as the plugin did before it had data files: Pages may hold some, and
+	// nothing names them.
+	NoData bool
 	// Answer may replace an answer; ok false means the usual one.
 	Answer func(op string, req map[string]any) (status int, body any, ok bool)
 	// Hold runs before an answer is sent, outside the lock.
 	Hold func(op string, req map[string]any)
 
+	repo    string // see AddRepo
+	group   string
+	title   string
+	first   *Server
+	beside  []*Server
 	log     []Request
 	blobs   map[string]string // version → source
 	uploads map[string][]byte
 	tickets map[string]ticket // uploads by link, by their secret
 	next    int
+	jobs    []*job
 }
 
 // New starts a fake with the given published pages, one draft "d1" named "My
@@ -169,7 +206,12 @@ func (s *Server) announce(draft string, paths ...string) {
 	s.mu.Lock()
 	quiet := s.Quiet
 	s.mu.Unlock()
-	if !quiet {
+	if quiet {
+		return
+	}
+	if s.group != "" {
+		s.announceInGroup(draft, paths)
+	} else {
 		s.Subs.Event("wiki.changed", map[string]any{"draft": draft, "paths": paths})
 	}
 }
@@ -205,6 +247,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw, _ := io.ReadAll(r.Body)
+	if r.URL.Path == "/plugin/chat.models" || r.URL.Path == "/plugin/transcribe" {
+		s.chat(w, r.URL.Path, raw)
+		return
+	}
 	req := map[string]any{}
 	_ = json.Unmarshal(raw, &req)
 	op, plugin := strings.CutPrefix(r.URL.Path, "/plugin/wiki.")
@@ -215,7 +261,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	caller := s.Users[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
 	// omni looks at the grants before it asks the plugin, and an old role has none
 	// for a new handler.
-	old := s.OldImages && op == "image.upload"
+	old := s.OldImages && (op == "image.upload" || op == "image.import")
 	s.mu.Unlock()
 	if caller == "" {
 		http.Error(w, "auth: unknown token", http.StatusUnauthorized)
@@ -235,7 +281,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		status = http.StatusOK
 		if plugin {
-			body, after = s.handle(op, req, caller)
+			body, after = s.inRepo(op, req, caller)
 		} else {
 			q := str(req, "query")
 			if what := s.notGranted(q); what != "" {
@@ -346,6 +392,7 @@ func (s *Server) query(q string, req map[string]any, caller string) map[string]a
 }
 
 func (s *Server) handle(op string, req map[string]any, caller string) (any, func()) {
+	s.placeGuides()
 	draft := str(req, "draft")
 	branch, known := s.Pages[draft]
 	if !known {
@@ -353,21 +400,28 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 	}
 	p := str(req, "path")
 	if p == "" && str(req, "slug") != "" {
-		p = str(req, "slug") + ".md"
+		p = fileOf(str(req, "slug"))
 	}
 	if s.ReadOnly {
 		switch op {
-		case "tree", "page", "languages", "meta_schema", "page_path", "inbound", "views.describe", "pdf":
+		case "tree", "page", "languages", "meta_schema", "page_path", "inbound", "views.describe", "pdf", "search.options", "search.query", "search.answer", "search.feedback":
 		case "access":
 			return map[string]any{"read": true, "edit": false, "publish": false}, nil
 		default:
 			return refusal{"HANDLER_ERROR", `wiki: this needs the git backend: the store has no "drafts" capability`}, nil
 		}
 	}
+	if strings.HasPrefix(op, "translat") {
+		return s.translating(op, draft, branch, req, caller)
+	}
 	switch op {
 	case "tree":
 		files, _ := req["files"].(bool)
-		return s.tree(branch, str(req, "lang"), files), nil
+		out := s.tree(branch, str(req, "lang"), files)
+		if data, _ := req["data"].(bool); data && !s.NoData {
+			out["data"] = dataFiles(branch)
+		}
+		return out, nil
 	case "languages":
 		if _, ok := branch[p]; !ok {
 			return refusal{"NOT_FOUND", "wiki: page not found: " + p}, nil
@@ -375,11 +429,15 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 		return s.languages(branch, p), nil
 	case "page":
 		if href := str(req, "link"); href != "" && !s.NoLinks {
+			if to := s.Moved[strings.Trim(href, "/")]; to != "" {
+				return map[string]any{"moved": to}, nil
+			}
 			if p = s.target(branch, str(req, "from"), href); p == "" {
 				return refusal{"NOT_FOUND", "wiki: no page at " + href}, nil
 			}
 		}
 		src, ok := branch[p]
+		ok = ok && !(isData(p) && s.NoData) && !isAttachment(p)
 		if v := str(req, "version"); v != "" {
 			src, ok = s.blob(v)
 		}
@@ -388,9 +446,18 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 		}
 		s.blobs[Version(src)] = src
 		title, hidden := front(src)
+		if isData(p) {
+			title, hidden = path.Base(p), false
+		}
 		return map[string]any{"title": title, "path": p, "source": src, "version": Version(src), "head": "head-" + draft, "hidden": hidden}, nil
 	case "access":
 		return s.Access, nil
+	case "improve":
+		if s.Improve != nil {
+			return map[string]any{"text": s.Improve(str(req, "text"))}, nil
+		}
+	case "autolink":
+		return s.autolink(req), nil
 	case "meta_schema":
 		return json.RawMessage(s.Schema), nil
 	case "drafts.list":
@@ -402,7 +469,10 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 	case "draft.details":
 		row := s.row(draft)
 		row["comments_text"] = s.Drafts[draft].Comments
+		s.details(row, draft)
 		return row, nil
+	case "draft.rename", "draft.assign", "draft.comment", "draft.comments", "people":
+		return s.draftCall(op, draft, req, caller)
 	case "draft.create":
 		id := slug(str(req, "name"))
 		s.Pages[id] = maps.Clone(s.Pages[""])
@@ -418,17 +488,30 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 			return refusal{"", s.ReviewDown}, nil
 		}
 		return s.review(strings.TrimPrefix(op, "review."), draft, p, req, caller)
+	case "guides":
+		return s.guides(branch, req), nil
+	case "guide":
+		return s.guide(branch, p, draft, req), nil
+	case "pdf.outline":
+		return s.outline(branch, req), nil
 	case "draft.publish":
 		if list, _, _ := s.pending(draft); len(list) > 0 {
 			return map[string]any{"status": "unresolved", "draft": draft, "suggestions": list}, nil
+		}
+		if skip, _ := req["skip_change_logs"].(bool); len(s.ChangeLogs) > 0 && !skip {
+			return map[string]any{"status": "change_log", "draft": draft, "change_logs": s.ChangeLogs}, nil
 		}
 		delete(s.Reviews, draft)
 		s.Pages[""] = branch
 		delete(s.Pages, draft)
 		delete(s.Drafts, draft)
 		return map[string]any{"ok": true, "status": "published", "draft": draft, "commit": "c9"}, func() { s.announce(""); s.announce(draft) }
+	case "draft.publish_check", "draft.schedule", "draft.unschedule", "draft.sync", "draft.revert":
+		return s.publishing(strings.TrimPrefix(op, "draft."), draft, req)
 	case "validate":
 		return s.validate(branch, req), nil
+	case "problems":
+		return s.problems(branch), nil
 	case "save_many":
 		return s.save(draft, branch, req, caller)
 	case "page_path":
@@ -439,7 +522,9 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 		if _, ok := branch[p]; !ok {
 			return refusal{"NOT_FOUND", "wiki: page not found: " + p}, nil
 		}
-		return map[string]any{"history": s.History}, nil
+		return map[string]any{"history": s.History, "archived": s.Archived}, nil
+	case "history.restore":
+		return s.restore(draft, p, str(req, "version"))
 	case "signatures.state":
 		return s.Signs, nil
 	case "signatures.request":
@@ -450,6 +535,10 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 		return map[string]any{"status": "signed", "pages": req["pages"]}, nil
 	case "views.describe":
 		return map[string]any{"views": s.Views}, nil
+	case "data.read":
+		if !s.NoData {
+			return s.readData(draft, branch, req), nil
+		}
 	case "image.read":
 		file := imagePath(str(req, "slug"), str(req, "ref"))
 		if s.Images[file] == nil {
@@ -464,15 +553,48 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 		return s.uploadLink(req, caller), nil
 	case "image.save":
 		return s.saveImage(draft, req, caller)
+	case "image.import":
+		return s.importImage(draft, req, caller)
 	case "pdf":
-		if guide := str(req, "guide"); guide != "" && s.Guides[guide] == "" {
+		if guide := str(req, "guide"); guide != "" && branch[guide] == "" {
 			return refusal{"NOT_FOUND", "wiki: page not found: " + guide}, nil
+		}
+		if name := str(req, "archived"); name != "" && s.PDFBytes != nil {
+			return map[string]any{"file_id": pdfID, "url": s.link("get", pdfID), "expires_at": s.linkEnd(), "name": name}, nil
 		}
 		if s.PDFBytes != nil {
 			return map[string]any{"file_id": pdfID, "url": s.link("get", pdfID), "expires_at": s.linkEnd(), "name": "Page.pdf"}, nil
 		}
 	}
 	return nil, nil
+}
+
+// Keep stores a text some page once had, for wiki.page and wiki.history.restore, and
+// returns its version. Call it inside With, or before the first request.
+func (s *Server) Keep(src string) string {
+	s.blobs[Version(src)] = src
+	return Version(src)
+}
+
+// restore puts a version of a page into a draft, or into a new one, with the errors it has.
+func (s *Server) restore(draft, p, version string) (any, func()) {
+	src, ok := s.blob(version)
+	if !ok {
+		return refusal{"NOT_FOUND", "wiki: no version " + version}, nil
+	}
+	if s.Pages[draft][p] == src {
+		return map[string]any{"status": "unchanged", "draft": draft}, nil
+	}
+	created := draft == ""
+	if created {
+		draft = "restored"
+		s.Pages[draft] = maps.Clone(s.Pages[""])
+		s.Drafts[draft] = &Draft{Name: "Restore the page", Creator: "me@example.com"}
+	}
+	s.Pages[draft][p] = src
+	n := len(s.findings(s.Pages[draft], p))
+	return map[string]any{"status": "saved", "draft": draft, "created": created, "versions": map[string]string{p: version},
+		"counts": map[string]int{"errors": n, "new_errors": n}}, func() { s.announce(draft) }
 }
 
 func (s *Server) blob(version string) (string, bool) {
@@ -494,10 +616,13 @@ func (s *Server) row(id string) map[string]any {
 		}
 	}
 	slices.Sort(pages)
-	row := map[string]any{"id": id, "name": d.Name, "creator": d.Creator, "creator_name": cmp.Or(d.CreatorName, d.Creator), "assignee": "", "assignee_name": "", "created": "2026-12-20T09:30:00Z",
+	row := map[string]any{"id": id, "name": d.Name, "creator": d.Creator, "creator_name": cmp.Or(d.CreatorName, d.Creator), "assignee": d.Assignee, "assignee_name": s.called(d.Assignee), "created": "2026-12-20T09:30:00Z",
 		"updated": "2026-12-21T14:05:00Z", "head": "h", "pages": pages, "errors": d.Errors, "pushed": true, "signatures": nil, "review": nil}
 	if d.Signatures != nil {
 		row["signatures"] = d.Signatures
+	}
+	if d.Schedule != nil {
+		row["schedule"] = d.Schedule
 	}
 	if _, comments, suggestions := s.pending(id); d.Review != nil {
 		row["review"] = d.Review
@@ -517,7 +642,8 @@ func imagePath(slug, ref string) string {
 func (s *Server) pagePath(branch map[string]string, req map[string]any) map[string]any {
 	base := path.Join(str(req, "folder"), slug(str(req, "title")))
 	taken := func(at string) bool {
-		if _, ok := branch[at+".md"]; ok {
+		_, page := branch[at+".md"]
+		if _, deck := branch[at+".ss"]; page || deck {
 			return true
 		}
 		for p := range branch {
@@ -534,7 +660,10 @@ func (s *Server) pagePath(branch map[string]string, req map[string]any) map[stri
 	if on, _ := req["folder_page"].(bool); on {
 		at += "/_index"
 	}
-	return map[string]any{"path": at + ".md", "slug": at}
+	if on, _ := req["deck"].(bool); on {
+		at += ".ss"
+	}
+	return map[string]any{"path": fileOf(at), "slug": at}
 }
 
 var notSlug = regexp.MustCompile(`[^\pL\pN-]+`)
@@ -560,7 +689,7 @@ func front(src string) (title string, hidden bool) {
 }
 
 func folderPage(branch map[string]string, dir string) string {
-	for _, name := range []string{"_index.md", "index.md"} {
+	for _, name := range []string{"_index.md", "index.md", "_index.ss"} {
 		if _, ok := branch[dir+name]; ok {
 			return dir + name
 		}
@@ -573,23 +702,26 @@ func nodes(branch map[string]string, dir string) []map[string]any {
 	dirs := map[string]bool{}
 	for p, src := range branch {
 		rest, ok := strings.CutPrefix(p, dir)
-		if !ok {
+		if !ok || isGuide(p) {
+			continue
+		}
+		if isData(p) || isAttachment(p) {
 			continue
 		}
 		if name, _, nested := strings.Cut(rest, "/"); nested {
 			dirs[name] = true
 			continue
 		}
-		if base := strings.TrimSuffix(rest, ".md"); base != "_index" && base != "index" {
+		if base := strings.TrimSuffix(slugOf(rest), ".ss"); base != "_index" && base != "index" {
 			title, hidden := front(src)
-			out = append(out, map[string]any{"slug": strings.TrimSuffix(p, ".md"), "title": title, "hidden": hidden})
+			out = append(out, map[string]any{"slug": slugOf(p), "title": title, "hidden": hidden})
 		}
 	}
 	for name := range dirs {
 		n := map[string]any{"slug": "", "title": name, "folder": dir + name, "collapsed": true, "children": nodes(branch, dir+name+"/")}
 		if page := folderPage(branch, dir+name+"/"); page != "" {
 			title, hidden := front(branch[page])
-			n["slug"], n["title"], n["hidden"], n["page"] = strings.TrimSuffix(page, ".md"), title, hidden, page
+			n["slug"], n["title"], n["hidden"], n["page"] = slugOf(page), title, hidden, page
 		}
 		out = append(out, n)
 	}
@@ -641,9 +773,17 @@ func (s *Server) inbound(branch map[string]string, paths []string) []map[string]
 
 // findings checks one page as it would be in branch.
 func (s *Server) findings(branch map[string]string, p string) []map[string]any {
+	if isGuide(p) {
+		return s.guideFindings(branch, p)
+	}
 	src := branch[p]
 	out := []map[string]any{}
-	if t, _ := front(src); t == "" {
+	if isData(p) {
+		return append(out, jsonFindings(p, src)...)
+	}
+	if isDeck(p) {
+		out = append(out, notADeck(src)...)
+	} else if t, _ := front(src); t == "" {
 		out = append(out, map[string]any{"severity": "error", "message": "The page needs a title.", "code": "frontmatter_required",
 			"anchor": map[string]any{"kind": "key", "key": "title"}, "fixes": nil, "new": true})
 	}
@@ -664,7 +804,7 @@ func (s *Server) findings(branch map[string]string, p string) []map[string]any {
 // nearest is a page whose URL starts as target does, for a fix.
 func nearest(branch map[string]string, to string) string {
 	for _, p := range slices.Sorted(maps.Keys(branch)) {
-		u := "/" + strings.TrimSuffix(p, ".md") + "/"
+		u := "/" + strings.TrimSuffix(slugOf(p), ".ss") + "/"
 		if n := len(to) - 4; n > 2 && strings.HasPrefix(u, to[:n]) {
 			return u
 		}
@@ -682,6 +822,17 @@ func (s *Server) validate(branch map[string]string, req map[string]any) map[stri
 		files = append(files, map[string]any{"path": str(f, "path"), "findings": s.findings(after, str(f, "path"))})
 	}
 	return map[string]any{"head": "h", "trunk": "t", "files": files, "counts": map[string]int{}}
+}
+
+// problems are the findings of every page.
+func (s *Server) problems(branch map[string]string) map[string]any {
+	files, errs := []any{}, 0
+	for _, p := range slices.Sorted(maps.Keys(branch)) {
+		if fs := s.findings(branch, p); len(fs) > 0 {
+			files, errs = append(files, map[string]any{"path": p, "findings": fs}), errs+len(fs)
+		}
+	}
+	return map[string]any{"head": "h", "files": files, "counts": map[string]int{"errors": errs}}
 }
 
 func (s *Server) save(draft string, branch map[string]string, req map[string]any, caller string) (any, func()) {
@@ -717,10 +868,10 @@ func (s *Server) save(draft string, branch map[string]string, req map[string]any
 		if from := str(e, "moved_from"); from != "" && !slices.Contains(gone, from) {
 			return refusal{"", "wiki: moved_from must be among deletes"}, nil
 		}
-		if str(e, "source") == "" {
+		if p := str(e, "path"); str(e, "source") == "" && !isGuide(p) && !isData(p) {
 			return refusal{"", "wiki: the page is empty"}, nil
 		}
-		if e["review"] != nil || str(e, "moved_from") != "" {
+		if e["review"] != nil || str(e, "moved_from") != "" && !isData(str(e, "path")) {
 			w, no := s.reviewOf(str(e, "path"), e)
 			if no != nil {
 				return no, nil

@@ -46,12 +46,20 @@ func (s *Server) target(branch map[string]string, from, href string) string {
 // fileAt is the page a link's place p stands for.
 func (s *Server) fileAt(branch map[string]string, p string) string {
 	ending := s.language(p + "/")
+	if _, ok := branch[p]; ok && isData(p) && !s.NoData {
+		return p
+	}
 	for _, c := range []string{p, path.Join(p, "_index"), path.Join(p, "index")} {
 		if _, ok := branch[c+".md"]; ok {
 			return c + ".md"
 		}
 		if _, ok := branch[c+"-"+ending+".md"]; ok && ending != "" {
 			return c + "-" + ending + ".md"
+		}
+	}
+	for _, c := range []string{p, p + ".ss", path.Join(p, "_index.ss")} {
+		if _, ok := branch[c]; ok && isDeck(c) {
+			return c
 		}
 	}
 	return ""
@@ -67,14 +75,14 @@ func (s *Server) tree(branch map[string]string, want string, files bool) map[str
 		for _, dir := range dirs {
 			if page := folderPage(branch, dir); page != "" {
 				title, hidden := front(branch[page])
-				out["root"] = map[string]any{"slug": strings.TrimSuffix(page, ".md"), "title": title, "hidden": hidden, "page": page}
+				out["root"] = map[string]any{"slug": slugOf(page), "title": title, "hidden": hidden, "page": page}
 				return
 			}
 		}
 	}
 	if len(s.Languages) == 0 {
 		root("")
-		if len(s.Guides) > 0 && !files {
+		if len(guidesIn(branch)) > 0 && !files {
 			out["nodes"] = s.guideNodes(branch, "")
 		}
 		return out
@@ -96,7 +104,7 @@ func (s *Server) tree(branch map[string]string, want string, files bool) map[str
 		return out
 	}
 	out["nodes"] = s.folderNodes(branch, lang)
-	if len(s.Guides) > 0 {
+	if len(guidesIn(branch)) > 0 {
 		out["nodes"] = s.guideNodes(branch, lang)
 	}
 	root(lang+"/", s.Languages[0]+"/", "")

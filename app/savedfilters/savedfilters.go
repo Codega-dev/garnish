@@ -114,7 +114,7 @@ func (s *store) list() (inputs.SavedFilterListing, error) {
   savedTreeFilters(filter: {scopeKey: {_eq: $scope}}, orderBy: [{field: NAME, direction: ASC}], limit: %d) { id name query ownerUserId sharedGroupId }
   savedTreeFilterDefaults(filter: {scopeKey: {_eq: $scope}}) { id filterId }
 }`, listLimit)
-	raw, err := s.execute(q, map[string]any{"scope": s.scopeKey})
+	raw, err := s.executeLoad(q, map[string]any{"scope": s.scopeKey})
 	if err != nil {
 		return inputs.SavedFilterListing{}, serverErr(err)
 	}
@@ -232,6 +232,38 @@ func (s *store) list() (inputs.SavedFilterListing, error) {
 		})
 	}
 	return inputs.SavedFilterListing{Filters: out, Audiences: audiences}, nil
+}
+
+// loadMaxWait bounds how long executeLoad waits out rate limits in total, and
+// loadFallbackWait is one wait when omni names none.
+const (
+	loadMaxWait      = 10 * time.Minute
+	loadFallbackWait = 5 * time.Second
+)
+
+// loadSleep is the wait between refused loads; tests replace it.
+var loadSleep = time.Sleep
+
+// executeLoad is execute for what a page reads once when it opens. A 429 is
+// waited out instead of reported: nobody asks again, so giving up would leave
+// the page on its default lanes and filters until it is opened anew.
+func (s *store) executeLoad(query string, vars map[string]any) (json.RawMessage, error) {
+	var waited time.Duration
+	for {
+		raw, err := s.execute(query, vars)
+		var refused *gql.RateLimitedError
+		if !errors.As(err, &refused) {
+			return raw, err
+		}
+		wait := refused.RetryAfter
+		if wait <= 0 {
+			wait = loadFallbackWait
+		}
+		if waited += wait; waited > loadMaxWait {
+			return nil, err
+		}
+		loadSleep(wait)
+	}
 }
 
 // authorNames asks omni once for the display names of ids. A caller that

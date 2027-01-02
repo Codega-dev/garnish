@@ -4,14 +4,15 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
 )
 
 // Options are the hooks a host sets on a Page before Wire. Every field is
 // optional.
 //
 // **invariant:** the zero value adds nothing: one explorer root, only the file
-// types docpage opens itself (.md, .docx, .rtxt, everything else as plain
-// text), channels named by path, and comments that live as long as their tab.
+// types docpage opens itself (.md, .docx, .rtxt, .ss, everything else as
+// plain text), channels named by path, and comments that live as long as their tab.
 type Options struct {
 	// ExtraRoots returns explorer roots to list after the backend's own root.
 	// It runs again on Rebind, with the new root.
@@ -32,18 +33,34 @@ type Options struct {
 	// ConfigureMarkdown runs for each markdown file as it opens, before the
 	// text is parsed.
 	ConfigureMarkdown func(MarkdownSetup)
+	// OnLink opens a link that is clicked in the text of the markdown file at path. Nil
+	// leaves links alone. A deck has a hook of its own (DeckSetup.OnLink).
+	OnLink func(path string, t core.LinkTarget)
+	// ConfigureDeck runs for each deck of slides (.ss) as it opens, before its text is
+	// read.
+	ConfigureDeck func(*DeckSetup)
+	// OnNewSlides starts a new deck of slides. With it the explorer has a button for that
+	// while the page may be edited; without it there is none.
+	OnNewSlides func()
 	// OnActivePath runs when another tab comes to the front, with its path; ""
 	// means no tab is open.
 	OnActivePath func(path string)
 	// OnDirty runs when the text of path starts or stops differing from what is
 	// saved.
 	OnDirty func(path string)
+	// BeforeSave runs on the UI goroutine just before the text of path is taken to be
+	// saved, by one save or by a save of all. It may change the text.
+	BeforeSave func(path string, ed *editors.Editor)
 	// RowFile is the file that a row of the explorer opens, for a backend whose rows are
 	// not the files they open; "" for none. Nil means the row's own path.
 	RowFile func(e files.FileEntry) string
 	// OnOpenError hears that a file could not be opened. True means the host
 	// shows it; false, or nil, leaves it to the page's alert.
 	OnOpenError func(path string, err error) bool
+	// OnExplorerError hears that the explorer could not list a folder, or could not make,
+	// move or delete a file. The error is the backend's. True means the host shows it;
+	// false, or nil, leaves it to the page's alert.
+	OnExplorerError func(err error) bool
 	// Author answers the id of the signed-in person, who signs new comments and
 	// co-edits under that id. While it answers "", nobody is known and comments
 	// cannot be written; AuthorChanged tells the page to ask again. Nil signs
@@ -52,6 +69,10 @@ type Options struct {
 	// AuthorName is the name shown beside a comment for its author's id. Nil,
 	// or an empty answer, shows the id.
 	AuthorName func(id string) string
+	// Mentions offers the people for an "@" in a comment (inputs.Discussion's
+	// SetMentionSupplier). One who is picked is in the comment as "[@Name](user:<id>)".
+	// Nil offers nobody, and an "@" is text.
+	Mentions func(query string, deliver func([]inputs.MentionCandidate))
 	// ConfigureExplorer runs each time the explorer is bound to a backend, after
 	// its editing hooks are set, so a host can replace or clear them.
 	ConfigureExplorer func(*files.FileExplorer)
@@ -95,6 +116,9 @@ type MarkdownSetup struct {
 	// Flavor.FrontMatter, give it a schema and call SetVisible(true); the page
 	// binds it to the editor.
 	Meta *editors.MetaPanel
+	// Toolbar is the one above the text. Add commands of the host to its
+	// PrefixCommands, and call Refresh when they change after the hook.
+	Toolbar *editors.EditorToolbar
 }
 
 // Opener builds the tab for one file: the widget the tab shows, and the editor

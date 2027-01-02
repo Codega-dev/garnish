@@ -2,8 +2,8 @@
 // explorer and a tabbed editor can browse and save wiki pages. It is
 // transport: it paints nothing and knows no widget.
 //
-// Paths are FS paths ("/guides/setup.md"). A ref is a draft id and "" is the
-// published trunk, for reads; writes always land in the current draft
+// Paths are FS paths ("/guides/setup.md", "/talks/tour.ss" for a deck of slides).
+// A ref is a draft id and "" is the published trunk, for reads; writes always land in the current draft
 // (WikiFS.SetDraft), so a host that shows a draft points its explorer and its
 // reads at that same ref. A page is written only against the version the host
 // read under the draft's ref: read a page with that ref before saving it.

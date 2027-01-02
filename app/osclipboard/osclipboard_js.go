@@ -13,6 +13,7 @@ import (
 // system's clipboard too.
 type browserClipboard struct {
 	text  string
+	html  string // the formatted form of text, "" for none
 	image []byte
 }
 
@@ -21,10 +22,40 @@ func (c *browserClipboard) Get() (string, error) { return c.text, nil }
 // Set keeps s and gives it to the browser, which refuses outside https and
 // localhost. Then copying works inside the page only.
 func (c *browserClipboard) Set(s string) error {
-	c.text, c.image = s, nil
+	c.text, c.html, c.image = s, "", nil
 	if nav := js.Global().Get("navigator").Get("clipboard"); nav.Truthy() {
 		nav.Call("writeText", s).Call("catch", ignore)
 	}
+	return nil
+}
+
+// GetHTML implements clipboard.HTMLReader.
+func (c *browserClipboard) GetHTML() (string, bool) { return c.html, c.html != "" }
+
+// SetHTML implements clipboard.HTMLWriter. A browser that takes no formatted text, or
+// refuses it, gets the text.
+func (c *browserClipboard) SetHTML(text, html string) error {
+	item, nav := js.Global().Get("ClipboardItem"), js.Global().Get("navigator").Get("clipboard")
+	if !item.Truthy() || !nav.Truthy() || !nav.Get("write").Truthy() {
+		err := c.Set(text)
+		c.html = html
+		return err
+	}
+	c.text, c.html, c.image = text, html, nil
+	blob := func(kind, s string) js.Value {
+		return js.Global().Get("Blob").New([]any{s}, map[string]any{"type": kind})
+	}
+	var refused js.Func
+	refused = js.FuncOf(func(js.Value, []js.Value) any {
+		if c.text == text {
+			nav.Call("writeText", text).Call("catch", ignore)
+		}
+		return nil
+	})
+	var done js.Func
+	done = js.FuncOf(func(js.Value, []js.Value) any { refused.Release(); done.Release(); return nil })
+	nav.Call("write", []any{item.New(map[string]any{"text/plain": blob("text/plain", text), "text/html": blob("text/html", html)})}).
+		Call("catch", refused).Call("finally", done)
 	return nil
 }
 
@@ -75,9 +106,9 @@ func Install() {
 	window.Call("addEventListener", "paste", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		data := args[0].Get("clipboardData")
 		args[0].Call("preventDefault")
-		c.text, c.image = data.Call("getData", "text/plain").String(), nil
+		c.text, c.html, c.image = data.Call("getData", "text/plain").String(), data.Call("getData", "text/html").String(), nil
 		file := png(data)
-		if c.text != "" || !file.Truthy() {
+		if c.text != "" || !file.Truthy() { // a word processor adds a picture of the text
 			release()
 			return nil
 		}

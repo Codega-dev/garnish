@@ -35,7 +35,7 @@ type pageLanguages struct {
 // askLanguages asks which languages the page in front is in, once until it changes.
 func (p *Page) askLanguages() {
 	file := p.active
-	if langs, _ := p.languages(); len(langs) < 2 || file == "" || p.langs[file] != nil {
+	if langs, _ := p.languages(); len(langs) < 2 || file == "" || wikifs.IsDataFile(file) || p.langs[file] != nil {
 		return
 	}
 	got, view := &pageLanguages{}, p.view
@@ -55,6 +55,18 @@ func (p *Page) languages() ([]wikifs.Language, string) {
 		return nil, ""
 	}
 	return p.wiki.Languages()
+}
+
+// Languages are the wiki's languages, the default first, and the code of the one shown,
+// for what an application has beside the wiki that goes by language too. None in a wiki
+// with one language, or before its pages are listed.
+func (p *Page) Languages() ([]wikifs.Language, string) { return p.languages() }
+
+// servedLanguage is the language that the plugin's pages are asked for: the one shown, or
+// until the pages are listed the one wanted, of which the plugin knows what to make.
+func (p *Page) servedLanguage() string {
+	_, lang := p.languages()
+	return cmp.Or(lang, p.wantedLanguage())
 }
 
 // frontPage is where the front page of the language shown is, or would be: a link in it
@@ -105,18 +117,22 @@ func (p *Page) switchLanguage(code string) {
 	}
 	p.wiki.SetLanguage(code)
 	p.loadPages()
-	view, file := p.view, p.active
+	p.langChanges++
+	view, file, wanted, change := p.view, p.active, p.wanted, p.langChanges
 	if file == "" {
 		p.openHome()
 		return
 	}
+	if wikifs.IsDataFile(file) {
+		return // it is in no language
+	}
 	langs, _ := p.languages()
 	p.wiki.PageLanguages(p.ref, file, func(l wikifs.PageLanguages, err error) {
-		if p.view != view || p.active != file {
+		if p.view != view || p.active != file || p.wanted != wanted || p.langChanges != change { // they went on, to another page or language
 			return
 		}
 		if err != nil {
-			p.OpenHref("/")
+			p.OpenHome()
 			return
 		}
 		to, ok := l.In(code)

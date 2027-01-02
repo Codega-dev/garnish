@@ -8,6 +8,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 
 	"github.com/ricochet2200/glimmer/dialogs"
+	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
@@ -45,28 +46,28 @@ func (page *Page) Build() {
 	wiki_drafts_title.Typography = theme.UITextStyleHeadline
 	wiki_drafts_head.AddChild(wiki_drafts_title)
 	wiki_drafts.AddChild(wiki_drafts_head)
+	wiki_drafts_repos := inputs.NewTabView("wiki-drafts-repos")
+	wiki_drafts_repos.SetVisible(false)
+	wiki_drafts_repos.Inline = true
+	wiki_drafts_repos.SetStretch(1, 0)
+	wiki_drafts.AddChild(wiki_drafts_repos)
 	wiki_drafts_rule := inputs.NewSeparator("wiki-drafts-rule")
 	wiki_drafts.AddChild(wiki_drafts_rule)
 	wiki_drafts_state := inputs.NewEmptyState("wiki-drafts-state")
 	wiki_drafts_state.SetStretch(1, 1)
 	wiki_drafts.AddChild(wiki_drafts_state)
-	wiki_drafts_scroll := inputs.NewContainer("wiki-drafts-scroll")
-	catalog.ApplyVariant(wiki_drafts_scroll, "Container", "Plain")
-	wiki_drafts_scroll.SetLayout(layout.NewVerticalLayout(0))
-	wiki_drafts_scroll.SetVisible(false)
-	wiki_drafts_scroll.OverflowY = inputs.OverflowAuto
-	wiki_drafts_scroll.SetStyle(&render.Style{Padding: render.Box{Left: theme.Active().Tokens.Space(theme.InsetUnitLg), Top: theme.Active().Tokens.Space(theme.InsetUnitLg), Right: theme.Active().Tokens.Space(theme.GapUnitTight), Bottom: theme.Active().Tokens.Space(theme.InsetUnitLg)}})
-	wiki_drafts_scroll.SetStretch(1, 1)
-	wiki_drafts_list := inputs.NewContainer("wiki-drafts-list")
-	catalog.ApplyVariant(wiki_drafts_list, "Container", "Plain")
-	wiki_drafts_list.SetLayout(layout.NewVerticalLayout(0))
-	wiki_drafts_list.Fill = theme.ColorValue{Token: "SurfaceDim"}
-	wiki_drafts_list.BorderColor = theme.ColorValue{Token: "OutlineVariant"}
-	wiki_drafts_list.BorderWidth = theme.DimValue{Literal: 1}
-	wiki_drafts_list.SetStretch(1, 0)
-	wiki_drafts_scroll.AddChild(wiki_drafts_list)
-	wiki_drafts.AddChild(wiki_drafts_scroll)
+	wiki_drafts_served := inputs.NewContainer("wiki-drafts-served")
+	catalog.ApplyVariant(wiki_drafts_served, "Container", "Plain")
+	wiki_drafts_served.SetLayout(layout.NewVerticalLayout(0))
+	wiki_drafts_served.SetVisible(false)
+	wiki_drafts_served.SetStretch(1, 1)
+	wiki_drafts.AddChild(wiki_drafts_served)
 	page.AddChild(wiki_drafts)
+	wiki_search := newSearchView()
+	wiki_search.SetVisible(false)
+	page.AddChild(wiki_search)
+	wiki_languages := newLanguagesPane()
+	page.AddChild(wiki_languages)
 	wiki_chat_sheet := inputs.NewDrawer("wiki-chat-sheet")
 	catalog.ApplyVariant(wiki_chat_sheet, "Drawer", "Persistent")
 	wiki_chat_sheet.Anchor = inputs.DrawerRight
@@ -116,6 +117,11 @@ func (page *Page) Build() {
 	wiki_new_title.SetLabel("Title")
 	wiki_new_title.SetStretch(1, 0)
 	wiki_new_dialog.AddChild(wiki_new_title)
+	wiki_new_file := inputs.NewTextInput("wiki-new-file")
+	wiki_new_file.SetHelperText("Optional. Empty takes it from the title; a \"/\" puts it in a folder.")
+	wiki_new_file.SetLabel("File name")
+	wiki_new_file.SetStretch(1, 0)
+	wiki_new_dialog.AddChild(wiki_new_file)
 	wiki_new_folder := inputs.NewCheckbox("wiki-new-folder", []string{"Make it a folder, with this as its page"})
 	wiki_new_dialog.AddChild(wiki_new_folder)
 	wiki_new_error := inputs.NewLabel("wiki-new-error", "")
@@ -225,48 +231,33 @@ func (page *Page) Build() {
 	wiki_find_actions.AddChild(wiki_find_close)
 	wiki_find_dialog.AddChild(wiki_find_actions)
 	wiki_dialogs.AddChild(wiki_find_dialog)
-	wiki_history_dialog := dialogs.NewDialog("wiki-history-dialog")
-	wiki_history_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
-	wiki_history_dialog.Title = "Page history"
-	wiki_history_dialog.MaxWidthVariant = dialogs.DialogMaxWidthLG
-	wiki_history_row := inputs.NewContainer("wiki-history-row")
-	catalog.ApplyVariant(wiki_history_row, "Container", "Plain")
-	wiki_history_row.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitLoose)))
-	wiki_history_row.SetStretch(1, 0)
-	wiki_history_list := inputs.NewTree("wiki-history-list")
-	wiki_history_list.SuppressHierarchy = true
-	wiki_history_list.SuppressHeader = true
-	wiki_history_list.HideRoot = true
-	wiki_history_list.OverflowY = inputs.OverflowAuto
-	wiki_history_list.MinimalChrome = true
-	wiki_history_list.SetFixedSize(theme.Active().Tokens.Space(80), theme.Active().Tokens.Space(120))
-	wiki_history_row.AddChild(wiki_history_list)
-	wiki_history_side := inputs.NewContainer("wiki-history-side")
-	catalog.ApplyVariant(wiki_history_side, "Container", "Plain")
-	wiki_history_side.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
-	wiki_history_side.OverflowY = inputs.OverflowAuto
-	wiki_history_side.SetFixedSize(theme.Active().Tokens.Space(140), theme.Active().Tokens.Space(120))
-	wiki_history_note := inputs.NewLabel("wiki-history-note", "")
-	wiki_history_note.Wrap = true
-	wiki_history_side.AddChild(wiki_history_note)
-	wiki_history_view := inputs.NewContainer("wiki-history-view")
-	catalog.ApplyVariant(wiki_history_view, "Container", "Plain")
-	wiki_history_view.SetLayout(layout.NewVerticalLayout(0))
-	wiki_history_view.SetStretch(1, 0)
-	wiki_history_side.AddChild(wiki_history_view)
-	wiki_history_row.AddChild(wiki_history_side)
-	wiki_history_dialog.AddChild(wiki_history_row)
-	wiki_history_actions := inputs.NewContainer("wiki-history-actions")
-	catalog.ApplyVariant(wiki_history_actions, "Container", "Plain")
-	wiki_history_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
-	wiki_history_actions.SetStyle(&render.Style{Padding: render.Box{Top: theme.Active().Tokens.Space(theme.InsetUnitSm), Bottom: theme.Active().Tokens.Space(theme.InsetUnitMd)}})
-	wiki_history_spacer := inputs.NewSpacer("wiki-history-spacer")
-	wiki_history_actions.AddChild(wiki_history_spacer)
-	wiki_history_close := inputs.NewButton("wiki-history-close", "Close")
-	catalog.ApplyVariant(wiki_history_close, "Button", "Text")
-	wiki_history_actions.AddChild(wiki_history_close)
-	wiki_history_dialog.AddChild(wiki_history_actions)
-	wiki_dialogs.AddChild(wiki_history_dialog)
+	wiki_version_dialog := dialogs.NewDialog("wiki-version-dialog")
+	wiki_version_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	wiki_version_dialog.Title = "An earlier version"
+	wiki_version_dialog.MaxWidthVariant = dialogs.DialogMaxWidthLG
+	wiki_version_note := inputs.NewNotice("wiki-version-note", "")
+	wiki_version_note.SetSeverity(inputs.NoticeWarning)
+	wiki_version_dialog.AddChild(wiki_version_note)
+	wiki_version_text := inputs.NewContainer("wiki-version-text")
+	catalog.ApplyVariant(wiki_version_text, "Container", "Plain")
+	wiki_version_text.SetLayout(layout.NewVerticalLayout(0))
+	wiki_version_text.SetStretch(1, 0)
+	wiki_version_text.SetFixedSize(0, theme.Active().Tokens.Space(130))
+	wiki_version_dialog.AddChild(wiki_version_text)
+	wiki_version_actions := inputs.NewContainer("wiki-version-actions")
+	catalog.ApplyVariant(wiki_version_actions, "Container", "Plain")
+	wiki_version_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	wiki_version_actions.SetStyle(&render.Style{Padding: render.Box{Top: theme.Active().Tokens.Space(theme.InsetUnitSm), Bottom: theme.Active().Tokens.Space(theme.InsetUnitMd)}})
+	wiki_version_spacer := inputs.NewSpacer("wiki-version-spacer")
+	wiki_version_actions.AddChild(wiki_version_spacer)
+	wiki_version_now := inputs.NewButton("wiki-version-now", "View current")
+	catalog.ApplyVariant(wiki_version_now, "Button", "Text")
+	wiki_version_actions.AddChild(wiki_version_now)
+	wiki_version_back := inputs.NewButton("wiki-version-back", "Back to history")
+	catalog.ApplyVariant(wiki_version_back, "Button", "Text")
+	wiki_version_actions.AddChild(wiki_version_back)
+	wiki_version_dialog.AddChild(wiki_version_actions)
+	wiki_dialogs.AddChild(wiki_version_dialog)
 	wiki_sign_dialog := dialogs.NewDialog("wiki-sign-dialog")
 	wiki_sign_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	wiki_sign_dialog.Title = "Signatures"
@@ -294,10 +285,54 @@ func (page *Page) Build() {
 	wiki_sign_actions.AddChild(wiki_sign_close)
 	wiki_sign_dialog.AddChild(wiki_sign_actions)
 	wiki_dialogs.AddChild(wiki_sign_dialog)
+	wiki_served_dialog := dialogs.NewDialog("wiki-served-dialog")
+	wiki_served_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	wiki_served_dialog.Title = "Page"
+	wiki_served_dialog.MaxWidthVariant = dialogs.DialogMaxWidthMD
+	wiki_served_page := inputs.NewContainer("wiki-served-page")
+	catalog.ApplyVariant(wiki_served_page, "Container", "Plain")
+	wiki_served_page.SetLayout(layout.NewVerticalLayout(0))
+	wiki_served_page.SetStretch(1, 0)
+	wiki_served_dialog.AddChild(wiki_served_page)
+	wiki_dialogs.AddChild(wiki_served_dialog)
+	wiki_compare_dialog := dialogs.NewDialog("wiki-compare-dialog")
+	wiki_compare_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	wiki_compare_dialog.Title = "Changes"
+	wiki_compare_dialog.MaxWidthVariant = dialogs.DialogMaxWidthMD
+	wiki_compare_note := inputs.NewLabel("wiki-compare-note", "")
+	wiki_compare_note.Wrap = true
+	wiki_compare_dialog.AddChild(wiki_compare_note)
+	wiki_compare_box := inputs.NewContainer("wiki-compare-box")
+	catalog.ApplyVariant(wiki_compare_box, "Container", "Plain")
+	wiki_compare_box.SetLayout(layout.NewVerticalLayout(0))
+	wiki_compare_box.OverflowY = inputs.OverflowAuto
+	wiki_compare_box.SetStretch(1, 0)
+	wiki_compare_box.SetFixedSize(0, theme.Active().Tokens.Space(130))
+	wiki_compare_text := editors.NewEditor("wiki-compare-text", nil)
+	wiki_compare_text.SetEditable(false)
+	wiki_compare_text.SetVariant(theme.EditorPage)
+	wiki_compare_text.SetStyle(&render.Style{Padding: render.Box{Top: theme.Active().Tokens.Space(theme.GapUnitTight), Bottom: theme.Active().Tokens.Space(theme.GapUnitTight)}})
+	wiki_compare_text.SetStretch(1, 0)
+	wiki_compare_box.AddChild(wiki_compare_text)
+	wiki_compare_dialog.AddChild(wiki_compare_box)
+	wiki_compare_actions := inputs.NewContainer("wiki-compare-actions")
+	catalog.ApplyVariant(wiki_compare_actions, "Container", "Plain")
+	wiki_compare_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	wiki_compare_actions.SetStyle(&render.Style{Padding: render.Box{Top: theme.Active().Tokens.Space(theme.InsetUnitSm), Bottom: theme.Active().Tokens.Space(theme.InsetUnitMd)}})
+	wiki_compare_spacer := inputs.NewSpacer("wiki-compare-spacer")
+	wiki_compare_actions.AddChild(wiki_compare_spacer)
+	wiki_compare_close := inputs.NewButton("wiki-compare-close", "Close")
+	catalog.ApplyVariant(wiki_compare_close, "Button", "Text")
+	wiki_compare_actions.AddChild(wiki_compare_close)
+	wiki_compare_dialog.AddChild(wiki_compare_actions)
+	wiki_dialogs.AddChild(wiki_compare_dialog)
 	page.AddChild(wiki_dialogs)
+	wiki_guide_dialogs := newGuideDialogs()
+	page.AddChild(wiki_guide_dialogs)
 
 	// Wires
 	wiki_drafts_back.SubscribeClicked(func() { page.closeDrafts() })
+	wiki_drafts_repos.SubscribeTabChanged(func(v int) { page.draftsRepoPicked(v) })
 	wiki_drafts_state.SubscribeActionClicked(func() { page.draftsAction() })
 	wiki_chat_close.SubscribeClicked(func() { page.toggleChat() })
 	wiki_new_title.SubscribeSubmitted(func() { page.createPage() })
@@ -314,9 +349,10 @@ func (page *Page) Build() {
 	wiki_find_query.SubscribeChanged(func(v string) { page.findPages(v) })
 	wiki_find_list.SubscribeRowClicked(func(v inputs.RowActivated) { page.openFound(v) })
 	wiki_find_list.SubscribeActivated(func(v inputs.RowActivated) { page.openFound(v) })
-	wiki_history_list.SubscribeSelectionChanged(func(v *inputs.TreeNode) { page.revisionPicked(v) })
 	wiki_find_close.SubscribeClicked(func() { page.closeDialog("wiki-find-dialog") })
-	wiki_history_close.SubscribeClicked(func() { page.closeDialog("wiki-history-dialog") })
+	wiki_version_now.SubscribeClicked(func() { page.closeReviews() })
+	wiki_version_back.SubscribeClicked(func() { page.closeDialog("wiki-version-dialog") })
 	wiki_sign_stop.SubscribeClicked(func() { page.stopSigning() })
 	wiki_sign_close.SubscribeClicked(func() { page.closeDialog("wiki-sign-dialog") })
+	wiki_compare_close.SubscribeClicked(func() { page.closeDialog("wiki-compare-dialog") })
 }

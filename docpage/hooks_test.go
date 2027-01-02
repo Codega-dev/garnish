@@ -492,3 +492,16 @@ func TestImageLoaderWithoutAFetcher(t *testing.T) {
 	defer ed.Close()
 	prefetch(ed, "![x](x.png)") // does nothing
 }
+
+func TestOnLink(t *testing.T) {
+	var got []string
+	p, _, _ := memPage(t, map[string]string{"/a.md": "[b](b.md)"}, Options{OnLink: func(path string, l core.LinkTarget) {
+		got = append(got, path+" "+l.Href)
+	}})
+	p.OpenPath("/a.md")
+	pane := core.FindByID(p, "editor-/a.md").(*ProseTabPane)
+	pane.followLink(core.ClassifyLink("b.md"))
+	if len(got) != 1 || got[0] != "/a.md b.md" {
+		t.Errorf("the host heard %q", got)
+	}
+}

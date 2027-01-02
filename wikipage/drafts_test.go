@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,9 @@ import (
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/menus"
 )
 
 // Edit on the published pages offers the drafts there are, or a new one.
@@ -128,6 +131,7 @@ func TestPublish(t *testing.T) {
 	r.press("wiki-publish")
 	contains(t, "question", r.text("wiki-ask-body"), "unsaved text", "About us")
 	r.press("wiki-ask-ok")
+	r.sends("d1")
 	r.until("the published pages", func() bool { return r.p.ref == "" && r.p.active == "/about.md" })
 	src, _ := r.srv.Page("", "about.md")
 	contains(t, "published", src, "New: Who we are.")
@@ -156,6 +160,7 @@ func TestRefusedPublishes(t *testing.T) {
 		{"unresolved", map[string]any{"status": "unresolved", "suggestions": []any{map[string]any{"path": "about.md", "count": 2}, map[string]any{"path": "guides/setup.md", "count": 0, "unreadable": true}}},
 			"suggested edits", []string{"About us: suggested edits", "Setup guide: its comments and suggestions could not be read, so there may be some"}},
 		{"conflict", map[string]any{"status": "conflict", "files": []any{map[string]any{"path": "about.md"}}}, "also changed since", []string{"About us: changed on both sides"}},
+		{"change log", map[string]any{"status": "change_log", "change_logs": []any{map[string]any{"title": "Crew book", "page": "guides/_index.md", "pages": []any{"about.md"}}}}, "do not say what changed", []string{"Crew book: About us"}},
 		{"moved", map[string]any{"status": "moved"}, "somebody saved to it", nil},
 		{"trunk_moved", map[string]any{"status": "trunk_moved"}, "Try again", nil},
 	} {
@@ -163,7 +168,7 @@ func TestRefusedPublishes(t *testing.T) {
 			r.srv.Answer = func(op string, _ map[string]any) (int, any, bool) { return 200, c.body, op == "draft.publish" }
 		})
 		r.press("wiki-publish")
-		r.press("wiki-ask-ok")
+		r.sends("d1")
 		r.until(c.name, func() bool { return strings.Contains(r.notice(), c.want) })
 		if got := r.rows("wiki-notice-list"); strings.Join(got, "|") != strings.Join(c.rows, "|") {
 			t.Errorf("%s: rows = %q, want %q", c.name, got, c.rows)
@@ -179,13 +184,13 @@ func TestRefusedPublishes(t *testing.T) {
 		}
 	})
 	r.press("wiki-publish")
-	r.press("wiki-ask-ok")
+	r.sends("d1")
 	r.until("the row", func() bool { return len(r.rows("wiki-notice-list")) == 1 })
 	r.row(r.widget("wiki-notice-list").(*inputs.Tree), "About us: suggested edits")
 	r.showing("/about.md")
 	stop := r.refuse("draft.publish", http.StatusBadGateway, "NOT_ALLOWED", "publishers only")
 	r.press("wiki-publish")
-	r.press("wiki-ask-ok")
+	r.sends("d1")
 	r.until("the refusal", func() bool { return strings.Contains(r.notice(), "publishers only") })
 	stop()
 	r.action("Close")
@@ -232,30 +237,142 @@ func TestADraftThatIsGone(t *testing.T) {
 	contains(t, "text", r.ed().Source(), "mine ")
 }
 
-func TestHistoryDialog(t *testing.T) {
-	r := open(t, setup{srv: func(s *wikifake.Server) {
-		s.History = []map[string]any{
-			{"sha": "abc", "date": "2026-12-21T10:00:00Z", "author": "Ada Lovelace", "message": "Second change\n\nMore", "diff": "-old\n+new"},
-			{"sha": "def", "date": "2026-12-20T10:00:00Z", "message": "First change", "diff": "+old"}}
-	}})
-	r.showing("/_index.md")
-	r.menu("Page history…")
-	r.until("the log", func() bool { return len(r.rows("wiki-history-list")) == 2 })
-	contains(t, "message", r.text("wiki-history-message"), "Second change", "2026-12-21 10:00 by Ada Lovelace")
-	if got := r.rows("wiki-history-list")[0]; got != "2026-12-21 10:00  Ada Lovelace · Second change" {
-		t.Errorf("the row says %q", got)
+// The server cannot list the pages of a draft that is gone. That it is gone is all the
+// person is told.
+func TestADraftThatIsGoneIsNoServerError(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 })
+	alert := r.widget("file-browser-alert").(*inputs.NotificationList)
+	lists := len(r.srv.Requests("tree"))
+	r.srv.With(func() { delete(r.srv.Pages, "d1"); delete(r.srv.Drafts, "d1") })
+	r.srv.Subs.Event("wiki.changed", map[string]any{"draft": "d1"})
+	gone := "This draft is gone: somebody published or discarded it."
+	r.until("the notice", func() bool {
+		if n := r.notice(); n != "" && n != gone || alert.Open {
+			t.Fatalf("the bar says %q, the alert %q", n, alert.BodyText())
+		}
+		return r.notice() != ""
+	})
+	r.quiet(100 * time.Millisecond)
+	if r.notice() != gone || alert.Open || len(r.srv.Requests("tree")) == lists {
+		t.Errorf("the bar says %q, the alert %q", r.notice(), alert.BodyText())
 	}
-	r.row(r.widget("wiki-history-list").(*inputs.Tree), "2026-12-20 10:00  First change")
-	contains(t, "message", r.text("wiki-history-message"), "First change")
-	r.press("wiki-history-close")
-	r.srv.With(func() { r.srv.History = nil })
-	r.menu("Page history…")
-	r.until("nothing", func() bool { return strings.Contains(r.text("wiki-history-note"), "no history") })
-	r.press("wiki-history-close")
-	stop := r.refuse("history", http.StatusBadGateway, "", "git is away")
-	defer stop()
-	r.menu("Page history…")
-	r.until("the failure", func() bool { return strings.Contains(r.text("wiki-history-note"), "git is away") })
+}
+
+// Another draft can get the id of one that is gone. It has its own name then, and is not
+// called gone.
+func TestADraftWithTheIDOfOneThatIsGone(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 })
+	pages := maps.Clone(r.srv.Pages["d1"])
+	r.srv.With(func() { delete(r.srv.Pages, "d1"); delete(r.srv.Drafts, "d1") })
+	r.srv.Subs.Event("wiki.changed", map[string]any{"draft": "d1"})
+	r.until("the notice", func() bool { return strings.Contains(r.notice(), "This draft is gone") })
+	r.srv.With(func() { r.srv.Pages["d1"] = pages; r.srv.Drafts["d1"] = &wikifake.Draft{Name: "New season"} })
+	r.srv.Subs.Event("wiki.changed", map[string]any{"draft": "d1"})
+	r.until("the other draft", func() bool { return r.notice() == "" && r.visible("wiki-publish") })
+	if pick := r.p.bar.pick; pick.Options()[pick.Selected] != "New season" {
+		t.Errorf("the bar calls it %q", pick.Options()[pick.Selected])
+	}
+}
+
+// A list of pages that cannot be read for another reason is told of once, in the bar, in a
+// draft and among the published pages, until it can be read.
+func TestTheListOfPagesCannotBeRead(t *testing.T) {
+	r := open(t, setup{})
+	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 })
+	alert := r.widget("file-browser-alert").(*inputs.NotificationList)
+	for _, draft := range []string{"", "d1"} {
+		if draft != "" {
+			r.draft(files.Ref(draft))
+		}
+		stop := r.refuse("tree", http.StatusBadGateway, "", "the disk is full")
+		r.srv.Subs.Event("wiki.changed", map[string]any{"draft": draft})
+		r.until("the failure", func() bool { return r.notice() == "The list of pages could not be loaded: the disk is full" })
+		if alert.Open {
+			t.Errorf("the alert says %q too", alert.BodyText())
+		}
+		stop()
+		r.srv.Subs.Event("wiki.changed", map[string]any{"draft": draft})
+		r.until("the list", func() bool { return r.notice() == "" })
+	}
+}
+
+// Somebody else discarded the draft that is open here. It stays in front, under its name,
+// with a notice, and the next one that is picked in the bar opens at the first try.
+func TestAnotherDraftAfterOneThatIsGone(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.Pages["d2"] = maps.Clone(s.Pages[""])
+		s.Drafts["d2"] = &wikifake.Draft{Name: "New season"}
+	}})
+	r.draft("d1")
+	gone, pick := r.p.draftName("d1"), r.p.bar.pick
+	of := []string{"Signatures…", "Changes on this page…", "Changes in this draft…", "Bring in published changes", "Rename this draft…", "Assign this draft…", "Discard this draft…"}
+	offers := func(want bool) { // what can be done with the draft
+		t.Helper()
+		if got := r.visible("wiki-publish"); got != want {
+			t.Errorf("Publish is there: %v", got)
+		}
+		items := r.p.menuItems()
+		for _, label := range of {
+			if got := slices.ContainsFunc(items, func(it menus.MenuItem) bool { return it.Label == label }); got != want {
+				t.Errorf("%q is there: %v", label, got)
+			}
+		}
+	}
+	offers(true)
+	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 })
+	r.srv.With(func() { delete(r.srv.Pages, "d1"); delete(r.srv.Drafts, "d1") })
+	r.srv.Subs.Event("wiki.changed", map[string]any{"draft": "d1"})
+	r.until("the notice", func() bool { return strings.Contains(r.notice(), "This draft is gone") })
+	if got := pick.Options()[pick.Selected]; r.p.ref != "d1" || got != gone {
+		t.Errorf("in %q, which the bar calls %q, want %q", r.p.ref, got, gone)
+	}
+	offers(false)
+	r.pickOption(pick, "New season")
+	r.until("a page", func() bool { return r.p.ref != "d1" && r.p.active != "" })
+	if r.p.ref != "d2" || pick.Value() != "d2" || r.notice() != "" {
+		t.Errorf("in %q, the box says %q, notice %q", r.p.ref, pick.Value(), r.notice())
+	}
+	if slices.Contains(pick.Options(), gone) {
+		t.Errorf("the draft that is gone is still offered: %q", pick.Options())
+	}
+	offers(true)
+}
+
+// What others do does not close the list a person is choosing a draft from, and a new draft
+// gets into it.
+func TestTheListOfDraftsStaysOpen(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.Pages["d2"] = maps.Clone(s.Pages[""])
+		s.Drafts["d2"] = &wikifake.Draft{Name: "New season"}
+	}})
+	r.draft("d1")
+	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 })
+	pick := r.p.bar.pick
+	r.still(pick)
+	b := pick.Bounds()
+	r.clickAt(b.X+b.W/2, b.Y+b.H/2)
+	r.key(core.KeyHome)
+	r.key(core.KeyArrowDown)
+	got := r.p.draftsGot
+	r.srv.Subs.Event("wiki.changed", map[string]any{"draft": "d2"})
+	r.until("the drafts again", func() bool { return r.p.draftsGot > got })
+	r.quiet(100 * time.Millisecond)
+	if !pick.Expanded() {
+		t.Fatal("the list closed")
+	}
+	r.key(core.KeyEnter)
+	r.until("the draft where the keys were", func() bool { return r.p.ref == "d2" && r.p.active != "" })
+
+	r.srv.With(func() {
+		r.srv.Pages["d3"] = maps.Clone(r.srv.Pages[""])
+		r.srv.Drafts["d3"] = &wikifake.Draft{Name: "Later"}
+	})
+	r.srv.Subs.Event("wiki.changed", map[string]any{"draft": "d3"})
+	r.until("the new draft", func() bool { return slices.Contains(pick.Options(), "Later") })
 }
 
 func signState(canSign bool) map[string]any {
@@ -495,33 +612,35 @@ type servedStub struct {
 
 func (s *servedStub) SetRow(row map[string]any) { s.rows = append(s.rows, row) }
 
-// A host that can draw the plugin's screens gets their source and the commands;
-// a kind it refuses falls back to the page's own screen.
+// A host that can draw the plugin's screen with the signatures gets its source and the
+// commands; one that refuses it gets the page's own.
 func TestServedViews(t *testing.T) {
-	stub := &servedStub{BaseWidget: core.NewBaseWidget("served")}
-	var commands map[string]func()
-	r := open(t, setup{
-		srv: func(s *wikifake.Server) {
-			s.Views = []map[string]string{{"kind": "drafts", "source": "package views"}, {"kind": "history", "source": "bad"}}
-			s.History = []map[string]any{{"sha": "a", "date": "", "message": "M", "diff": ""}}
-		},
-		opts: Options{ServedView: func(kind, source string, c map[string]func()) (ServedView, error) {
-			if source == "bad" {
-				return nil, http.ErrNotSupported
-			}
-			commands = c
-			return stub, nil
-		}}})
-	r.until("the drafts", func() bool { return r.p.draftsIn && r.p.active != "" })
-	r.menu("Drafts…")
-	r.inRow("d1", "wiki-draft-more")
-	r.until("the row", func() bool { return len(stub.rows) > 0 })
-	if stub.rows[0]["name"] != "My draft" || commands["draft.publish"] == nil || commands["draft.discard"] == nil {
-		t.Errorf("row %v, commands %v", stub.rows[0], commands)
+	for _, source := range []string{"package views", "bad"} {
+		stub := &servedStub{BaseWidget: core.NewBaseWidget("served")}
+		var commands map[string]func()
+		r := open(t, setup{
+			srv: func(s *wikifake.Server) {
+				s.Views = []map[string]string{{"kind": "signatures", "source": source}}
+				s.Signs = signState(true)
+			},
+			opts: Options{ServedView: func(kind, source string, c map[string]func()) (ServedView, error) {
+				if source == "bad" {
+					return nil, http.ErrNotSupported
+				}
+				commands = c
+				return stub, nil
+			}}})
+		r.draft("d1")
+		r.menu("Signatures…")
+		if source == "bad" {
+			r.until("the page's own screen", func() bool { return r.p.lookup("wiki-signatures-sign") != nil })
+			continue
+		}
+		r.until("the row", func() bool { return len(stub.rows) > 0 })
+		if stub.rows[0]["draft"] != "d1" || len(commands) == 0 {
+			t.Errorf("row %v, commands %v", stub.rows[0], commands)
+		}
 	}
-	r.press("wiki-drafts-back")
-	r.menu("Page history…")
-	r.until("the page's own screen", func() bool { return r.p.lookup("wiki-history-message") != nil && r.visible("wiki-history-view") })
 }
 
 // Two lists are on their way and the older answer comes last: it changes nothing.
@@ -549,6 +668,25 @@ func TestAnOvertakenListOfDraftsIsDropped(t *testing.T) {
 	if got := r.text("wiki-status"); got != "3 errors" {
 		t.Errorf("the older answer won: %q", got)
 	}
+}
+
+// A draft that somebody opens by its link has all its commands before the list of drafts is
+// there, which can take a while.
+func TestTheMenuOfADraftDoesNotWaitForTheList(t *testing.T) {
+	list := make(chan struct{})
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.Hold = func(op string, _ map[string]any) {
+			if op == "drafts.list" {
+				<-list
+			}
+		}
+	}})
+	t.Cleanup(func() { close(list) })
+	r.p.OpenHref("/guides/setup?draft=d1")
+	r.until("the page in the draft", func() bool { return r.p.ref == "d1" && r.p.active == "/guides/setup.md" })
+	r.menu("Changes in this draft…")
+	r.menu("Bring in published changes")
+	r.until("the published changes", func() bool { return len(r.srv.Requests("draft.sync")) == 1 })
 }
 
 // Times show in the person's zone, whatever zone the server wrote them in.
@@ -587,7 +725,7 @@ func TestTheBarNamesTheDraft(t *testing.T) {
 	}
 	r.draft("d0")
 	before := name()
-	r.p.sendPublish("d0")
+	r.p.sendPublish("d0", wikifs.PublishOptions{})
 	r.until("the published pages", func() bool { return r.p.ref == "" && r.p.active != "" && len(r.p.drafts) == 1 })
 	name()
 	r.draft("d1") // in the same place of the list

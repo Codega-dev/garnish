@@ -17,8 +17,8 @@ p.UseCollab(relay, exec)  // optional: live co-editing
 p.Wire(notifyFn)
 ```
 
-The page opens `.md`, `.docx` and `.rtxt` files in their own editors and every
-other text file as plain text. It hides binary files. `Rebind` points a wired
+The page opens `.md`, `.docx` and `.rtxt` files in their own editors, `.ss` files as
+[slides](#slides), and every other text file as plain text. It hides binary files. `Rebind` points a wired
 page at another backend; close the tabs first (`CloseAllEditors`), because an
 open tab saves through whatever backend the page has when it saves.
 
@@ -33,11 +33,17 @@ Set `Page.Options` before `Wire`. Every field is optional.
 | `CollabChannel` | names the relay channel for a path; the version of the edits and messages goes behind it (`collab.ChannelName`) | `doc.` and the path |
 | `OnReviewStatus` | hears that comments or suggestions wait, are stored, or could not be | nothing |
 | `ConfigureMarkdown` | changes each markdown editor before its text is parsed: flavor, validators, image store, front-matter panel, and the editor's look; with the `EditorPage` variant the document fills its pane, without mat and frame, and the front matter is a flat strip across it | the page's settings, panel hidden |
+| `OnLink` | opens a link clicked in the text of a markdown document; a deck has its own, in `ConfigureDeck` | links do nothing |
+| `ConfigureDeck` | sets up each deck of slides before its text is read: links, the voice that reads it, the editor of the text (validators), and the stage (settings of the host's, choosing pictures) | the page's settings |
+| `OnNewSlides` | starts a new deck; the explorer then has a button for it while the page may be edited | no button |
 | `OnActivePath` | hears which path is in front, `""` for none | nothing |
+| `BeforeSave` | may change the text of a document just before it is saved | nothing |
 | `OnDirty` | hears that a document's text starts or stops differing from what is saved | nothing |
 | `OnOpenError` | takes a file that could not be opened; true means the host shows it | the page's alert |
+| `OnExplorerError` | takes a folder that could not be listed, or a file that could not be made, moved or deleted; true means the host shows it | the page's alert |
 | `Author` | the signed-in person's id, who signs comments and co-edits | the operating system's user |
 | `AuthorName` | the name shown for an author's id | the id |
+| `Mentions` | offers the people for an "@" in a comment; who is picked is in the text as `[@Name](user:<id>)` | an "@" is text |
 | `ConfigureExplorer` | changes the explorer's editing hooks each time it is bound | the backend's own |
 | `RowFile` | says which file a row of the explorer opens | the row's own path |
 | `TabTitle` | names a tab | the file's name |
@@ -50,7 +56,8 @@ And on the page itself:
 - `Header` is a hidden container above the tabs for the host's own widgets.
 - `SetTabs(false)` shows one document at a time, without tabs: what opens takes the
   place of what shows. A document with unsaved text stays, and then both have tabs.
-- `ScrollBack` puts a document that opens back to where it was left, once it is laid out.
+- `ScrollBack` puts a document that opens back to where it was left (`ScrollOffset`),
+  once it is laid out.
 - `ToggleComments` shows the comments of the document in front or puts them away;
   `CommentsShown` and `HasComments` say how it stands. See [Comment margin](#comment-margin).
 - `SetEditable` turns editing off and on for the whole page while it runs. Off
@@ -128,6 +135,33 @@ it asks and publishes no more, and the document is edited as by one person. The 
 says once, as a passing message, that others' edits appear when they save. A dropped
 connection is not a refusal: it is made again, and edits made meanwhile go out then.
 
+### Markdown source
+
+The button **Markdown source** beside a markdown document's toolbar shows it as its text,
+to be changed there. The document stays what it was: open, shared with co-editors, and with
+its suggestions and comments. What is typed goes into it a moment after the last key, as a
+change to the text it had, so what others write meanwhile stays, and saving and undo are as
+ever. While the person is suggesting, the text can only be read.
+
+### Slides
+
+A `.ss` file is a deck of slides in the SlideScript format (glimmer's `slidescript` and
+`slides`). Its tab shows the slides one under the other, and **Present** shows them full
+screen, from the slide the reader is at. In a browser that can speak, a presentation can
+be read aloud.
+
+- While the page may be edited there is a stage instead: slides are added, moved and
+  deleted, callouts, zoom regions and spotlights dragged, and the words of a slide typed
+  under it (glimmer's `slides/slideedit`).
+- The document is the deck's text all the same. **Source** shows it beside the stage in an
+  ordinary editor (`editors/slidetext`). What is done on the stage changes its own part of
+  the text, as one step to undo; saving, undo, find and co-editing work as in any document.
+  The stage follows a moment after the last key, and shows the slide the caret is in.
+- On a narrow page Source shows the text in the place of the stage.
+- Pictures are loaded relative to the deck's file, as a markdown page's are. A link on a
+  slide goes where a page's goes; `#slide-2` is the second slide, there and in `ScrollTo`.
+- What is wrong with the deck is marked in its text.
+
 ### Comments and suggestions
 
 Suggestions are marks on the text, so co-editors see them as they are made.
@@ -154,7 +188,8 @@ A backend that keeps them implements `ReviewStore`. The page then:
 
 `RefreshReview` reads a document's review again, for a host that hears it changed.
 `SetCommenting` lets a person comment on text they may not edit. `FlushReviews` and
-`DropReviews` are for a host that is about to leave.
+`DropReviews` are for a host that is about to leave, and `UnsentComments` names the documents
+beside which a comment is still being written.
 
 Somebody who opens a document that others are writing in is given it by one of them
 (`app/collab`): runs that a suggestion has cut have node ids no file gives, and edits go
@@ -191,6 +226,10 @@ The row above the files has the title and, while the page is editable and the ex
 its `OnNewFile` and `OnNewFolder` hooks, a button for each. The explorer's own strip for them is
 off (`FileExplorer.HideToolbar`). A hook that `ConfigureExplorer` takes away takes its
 button along.
+
+`ExplorerHeader` is an empty, hidden container between the title "Pages" and the list, for
+what the host chooses the list by. wikipage puts its
+[repository picker](wikipage.md#several-repositories) there.
 
 ## Narrow windows
 

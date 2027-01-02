@@ -63,8 +63,8 @@ func TestASitesPageHasItsOwnerAndButtons(t *testing.T) {
 		t.Errorf("the menu has what has a button: %s", got)
 	}
 	r.press("wiki-read-history")
-	r.until("the history", func() bool { return r.isOpen("wiki-history-dialog") })
-	r.press("wiki-history-close")
+	r.until("the history", func() bool { return r.servedOpen() })
+	r.press("served-missing-close")
 	r.press("wiki-read-edit")
 	r.until("the choice of a draft", func() bool { return r.isOpen("wiki-edit-dialog") })
 	r.p.dialog("wiki-edit-dialog").Close()

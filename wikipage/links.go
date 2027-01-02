@@ -6,14 +6,15 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 
 	"example.com/garnish/app/wikifs"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/overlay"
 )
@@ -111,7 +112,7 @@ func (l linker) CheckLink(target string) string {
 		}
 		var known bool
 		if pagePath, known = l.p.linkTarget(l.path, before); pagePath == "" {
-			if ext := path.Ext(strings.TrimSuffix(before, "/")); ext != "" && ext != ".md" {
+			if ext := path.Ext(strings.TrimSuffix(before, "/")); ext != "" && ext != ".md" && ext != ".ss" {
 				return "" // a file, which the server's check knows about
 			}
 			if !known {
@@ -165,7 +166,7 @@ func (l linker) sayInDialog(target string) {
 	for _, w := range overlay.Widgets() {
 		field, _ := core.FindByID(w, "link-dialog.target").(*inputs.ComboBox)
 		n, _ := core.FindByID(w, "link-dialog.notice").(*inputs.Notice)
-		if msg != "" && field != nil && n != nil && field.Value() == target {
+		if msg != "" && field != nil && n != nil && strings.TrimSpace(field.Trigger().Text()) == target {
 			n.SetSeverity(inputs.NoticeWarning)
 			n.SetBody(msg)
 			n.SetVisible(true)
@@ -180,6 +181,9 @@ type heading struct{ text, slug string }
 // else as last read. nil means not known yet; it is then being read.
 func (p *Page) headingsOf(pagePath string) []heading {
 	if ed := p.docs.EditorAt(pagePath); ed != nil {
+		if wikifs.IsDeck(pagePath) {
+			return slidesIn(ed.Source())
+		}
 		return headingsIn(ed.Doc)
 	}
 	if h, ok := p.heads[pagePath]; ok {
@@ -195,52 +199,25 @@ func (p *Page) headingsOf(pagePath string) []heading {
 			delete(p.heads, pagePath)
 			return
 		}
+		if wikifs.IsDeck(pagePath) {
+			p.heads[pagePath] = slidesIn(string(pk.Data))
+			return
+		}
 		p.heads[pagePath] = headingsIn(editors.MarkdownFlavor{FrontMatter: true}.Parse(string(pk.Data)))
 	})
 	return nil
 }
 
-// headingsIn lists the headings of a document with the fragments glimmer gives
-// them (GitHub's rule: a repeated heading is numbered from its second on).
+// headingsIn lists the headings of a document that a link can lead to, with the
+// fragments glimmer finds them by.
 func headingsIn(doc editors.Node) []heading {
 	out := []heading{}
-	counts := map[string]int{}
-	var walk func(n editors.Node)
-	walk = func(n editors.Node) {
-		if lvl, _ := n.Attr("headerLevel").(int); lvl > 0 {
-			var b strings.Builder
-			for _, l := range editors.LeavesInOrder(n) {
-				b.WriteString(l.Text())
-			}
-			text := strings.TrimSpace(b.String())
-			slug := headingSlug(text)
-			if c := counts[slug]; c > 0 {
-				counts[slug]++
-				slug += "-" + itoa(c)
-			} else {
-				counts[slug] = 1
-			}
-			out = append(out, heading{text, slug})
-			return
-		}
-		for _, k := range n.Children() {
-			walk(k)
+	for _, h := range editors.Headings(doc) {
+		if h.Anchor != "" {
+			out = append(out, heading{h.Text, h.Anchor})
 		}
 	}
-	walk(doc)
 	return out
-}
-
-func headingSlug(s string) string {
-	return strings.Map(func(r rune) rune {
-		switch {
-		case r == ' ':
-			return '-'
-		case unicode.IsLetter(r), unicode.IsDigit(r), r == '-', r == '_':
-			return r
-		}
-		return -1
-	}, strings.ToLower(s))
 }
 
 // resolveHref finds the page a link written in the page at from leads to. A
@@ -281,6 +258,10 @@ func (p *Page) resolve(from, href string, pages []wikifs.Page, done func(pagePat
 		done(at, nil)
 		return
 	}
+	if at := "/" + wikifs.SlugFromHref(href); wikifs.IsGuidePath(at) {
+		done(at, nil) // only an address of the page names a guide file, and opening it says what is wrong
+		return
+	}
 	view := p.view
 	p.wiki.ResolveLink(p.ref, from, href, func(at string, err error) {
 		if p.view == view {
@@ -303,6 +284,12 @@ func hrefCandidates(from, href string) []string {
 // guessPath is where the page a link names would be.
 func guessPath(from, href string) string {
 	h := hrefCandidates(from, href)[0]
+	if wikifs.IsDataFile(h) || wikifs.IsAttachment(h) {
+		if d, err := url.PathUnescape(h); err == nil {
+			h = d
+		}
+		return path.Clean("/" + h)
+	}
 	slug := wikifs.SlugFromHref(h)
 	if d, err := url.PathUnescape(slug); err == nil {
 		slug = d
@@ -311,4 +298,40 @@ func guessPath(from, href string) string {
 		return "/_index.md"
 	}
 	return wikifs.SlugPath(slug)
+}
+
+// linksTo is what rows of the menu become when they are dragged into the page at from:
+// a link with the title for a page, and for a folder that has one, its page; the
+// picture for a picture; a link for any other file. Several make a list. A folder
+// without a page adds nothing.
+func (p *Page) linksTo(from string, rows []files.FileEntry) string {
+	var out []string
+	for _, row := range rows {
+		at := row.Path
+		if row.IsDir {
+			at = path.Join(at, "_index.md")
+			if !slices.ContainsFunc(p.pages(), func(pg wikifs.Page) bool { return pg.Path == at }) {
+				continue
+			}
+		}
+		switch strings.ToLower(path.Ext(at)) {
+		case ".md":
+			out = append(out, markdownLink(p.PageTitle(at), p.wiki.LinkTo(from, at)))
+		case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".avif":
+			name := strings.TrimSuffix(path.Base(at), path.Ext(at))
+			out = append(out, "!"+markdownLink(name, "/"+strings.TrimPrefix(at, "/")))
+		default:
+			out = append(out, markdownLink(path.Base(at), "/"+strings.TrimPrefix(at, "/")))
+		}
+	}
+	if len(out) > 1 {
+		return "- " + strings.Join(out, "\n- ")
+	}
+	return strings.Join(out, "")
+}
+
+// markdownLink writes a link; text shows as it is.
+func markdownLink(text, target string) string {
+	text = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "*", `\*`, "_", `\_`, "`", "\\`", "<", `\<`).Replace(text)
+	return "[" + text + "](" + strings.NewReplacer(" ", "%20", "(", "%28", ")", "%29").Replace(target) + ")"
 }

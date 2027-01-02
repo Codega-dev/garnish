@@ -149,6 +149,15 @@ func (p *Page) CacheImage(docPath, ref string, data []byte) error {
 	return nil
 }
 
+// LoadedImages answers the images of the document open at docPath that are here, by the
+// address the document has for each; it loads none.
+func (p *Page) LoadedImages(docPath string) func(ref string) image.Image {
+	if l := p.images[docPath]; l != nil {
+		return l.Load
+	}
+	return func(string) image.Image { return nil }
+}
+
 // ImageMissing reports whether the backend was asked for ref on the page open
 // at docPath and had no such image.
 func (p *Page) ImageMissing(docPath, ref string) bool {
@@ -235,6 +244,10 @@ func (p *Page) prefetchDocImages(ed *editors.Editor, docPath, src string, loader
 // redrawImages has every image, and table, of the document that shows one of the
 // refs in blobs load it again.
 func (p *Page) redrawImages(ed *editors.Editor, blobs map[string][]byte) {
+	if v := p.slidesPane(ed.Path); v != nil {
+		v.refresh()
+		return
+	}
 	fl, ok := ed.Flavor.(editors.MarkdownFlavor)
 	if !ok {
 		return

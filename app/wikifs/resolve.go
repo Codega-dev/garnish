@@ -11,10 +11,17 @@ import (
 // linkKey is a link as it is written in the page at from.
 type linkKey struct{ from, href string }
 
-// linkAnswer is where a link leads: path, or dead when nowhere. While waiting is
-// not nil the server is being asked.
+// ElsewhereError is the answer to a link that the wiki's redirects lead out of the pages
+// at hand: Address is an address of the application, such as "#/runbooks/night/".
+type ElsewhereError struct{ Address string }
+
+func (e *ElsewhereError) Error() string { return "wikifs: the page is at " + e.Address }
+
+// linkAnswer is where a link leads: path, moved (an address of the application), or
+// dead when nowhere. While waiting is not nil the server is being asked.
 type linkAnswer struct {
 	path    string
+	moved   string
 	dead    bool
 	waiting []func(string, error)
 }
@@ -35,7 +42,7 @@ func (w *WikiFS) LinkTarget(ref files.Ref, from, href string) (page string, know
 	if a == nil || a.waiting != nil {
 		return "", false
 	}
-	return a.path, true
+	return a.path, a.moved == ""
 }
 
 // ResolveLink asks the server which page a link leads to when it is written in the
@@ -44,6 +51,7 @@ func (w *WikiFS) LinkTarget(ref files.Ref, from, href string) (page string, know
 // pages at ref change. A heading in href is ignored.
 //
 // **On a link that leads to no page:** fs.ErrNotExist.
+// **On one that leads to a page elsewhere in the application:** a *ElsewhereError.
 func (w *WikiFS) ResolveLink(ref files.Ref, from, href string, done func(page string, err error)) {
 	key := keyOfLink(from, href)
 	w.mu.Lock()
@@ -65,12 +73,14 @@ func (w *WikiFS) ResolveLink(ref files.Ref, from, href string, done func(page st
 	c := w.conn
 	go func() {
 		var out struct {
-			Path string `json:"path"`
+			Path  string `json:"path"`
+			Moved string `json:"moved"`
 		}
 		req := map[string]any{"link": key.href, "from": strings.TrimPrefix(key.from, "/"), "draft": string(ref)}
 		err := w.call(c, "page", req, &out)
-		if err == nil && !isPagePath(out.Path) {
-			err = errors.New("wiki.page: the answer to a link names no page")
+		moved := err == nil && strings.HasPrefix(out.Moved, "#/")
+		if err == nil && !moved && !isPagePath(out.Path) && !IsDataFile(out.Path) {
+			err = errors.New("wiki.page: the answer to a link names no page or data file")
 		}
 		w.enqueue(func() {
 			w.mu.Lock()
@@ -79,7 +89,9 @@ func (w *WikiFS) ResolveLink(ref files.Ref, from, href string, done func(page st
 			}
 			waiting := a.waiting
 			a.waiting, a.dead = nil, errors.Is(err, fs.ErrNotExist)
-			if err == nil {
+			if err == nil && moved {
+				a.moved = out.Moved
+			} else if err == nil {
 				a.path = cleanPath(out.Path)
 			} else if !a.dead && st.links[key] == a {
 				delete(st.links, key) // not an answer: the next one asks again
@@ -94,6 +106,9 @@ func (w *WikiFS) ResolveLink(ref files.Ref, from, href string, done func(page st
 func (a *linkAnswer) tell(waiting []func(string, error), err error) {
 	if err == nil && a.dead {
 		err = fs.ErrNotExist
+	}
+	if err == nil && a.moved != "" {
+		err = &ElsewhereError{a.moved}
 	}
 	for _, done := range waiting {
 		done(a.path, err)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"example.com/garnish/docpage"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
@@ -114,52 +115,6 @@ func TestNarrowWithProblems(t *testing.T) {
 	}
 }
 
-// A phone's dialogs are inside the window with all they hold, and a wide page's are as
-// they were built.
-func TestNarrowDialogs(t *testing.T) {
-	r := open(t, setup{})
-	r.draft("d1")
-	type look struct{ list, side render.Rect }
-	looks := func() map[string]look {
-		out := map[string]look{}
-		for name, show := range map[string]func(){"wiki-history": r.p.openHistory} {
-			show()
-			r.quiet(300 * time.Millisecond)
-			out[name] = look{r.widget(name + "-list").Bounds(), r.widget(name + "-side").Bounds()}
-			for _, part := range []string{"-list", "-side", "-close"} {
-				if b := r.widget(name + part).Bounds(); b.W <= 0 || b.H <= 0 || b.X < 0 || b.Y < 0 || b.X+b.W > r.w || b.Y+b.H > r.h {
-					t.Errorf("in %dx%d %s is at %+v", r.w, r.h, name+part, b)
-				}
-			}
-			r.press(name + "-close")
-		}
-		return out
-	}
-	r.w, r.h = 1280, 800
-	r.quiet(100 * time.Millisecond)
-	wide := looks()
-	r.w, r.h = 390, 844
-	r.quiet(100 * time.Millisecond)
-	for name, l := range looks() {
-		if l.list.W < 300 || l.side.W != l.list.W || l.side.Y < l.list.Y+l.list.H {
-			t.Errorf("%s has its list at %+v and the rest at %+v", name, l.list, l.side)
-		}
-	}
-	r.p.Find("setup")
-	r.quiet(100 * time.Millisecond)
-	if b := r.widget("wiki-find-query").Bounds(); b.W < 300 || b.X+b.W > r.w {
-		t.Errorf("the search field is at %+v", b)
-	}
-	r.press("wiki-find-close")
-	r.w, r.h = 1280, 800
-	r.quiet(100 * time.Millisecond)
-	for name, l := range looks() {
-		if l != wide[name] {
-			t.Errorf("wide again, %s is %+v and was %+v", name, l, wide[name])
-		}
-	}
-}
-
 // On a phone the chat covers the page: its button is in the menu, it can be closed, and
 // following a link to a page shows the page.
 func TestNarrowChat(t *testing.T) {
@@ -190,4 +145,64 @@ func TestNarrowChat(t *testing.T) {
 	r.until("both, side by side", func() bool {
 		return r.p.docs.IsVisible() && r.widget("wiki-chat-sheet").Bounds().W == 420 && r.visible("wiki-ask") && !r.visible("wiki-chat-close")
 	})
+}
+
+// A phone's dialogs are inside the window with all they hold, those of the plugin's pages
+// too, and a wide page's are as they were built.
+func TestNarrowDialogs(t *testing.T) {
+	source := pluginPage(t, "page_history")
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.Views = []map[string]string{{"kind": "page_history", "source": source}}
+	}})
+	r.draft("d1")
+	type look struct{ list, side render.Rect }
+	past := func() look {
+		r.p.openHistory()
+		r.until("the page", r.servedOpen)
+		r.quiet(300 * time.Millisecond)
+		defer r.press("wiki-past-close")
+		for _, part := range []string{"list", "side", "close"} {
+			if b := r.widget("wiki-past-" + part).Bounds(); b.W <= 0 || b.H <= 0 || b.X < 0 || b.Y < 0 || b.X+b.W > r.w || b.Y+b.H > r.h {
+				t.Errorf("in %dx%d the %s is at %+v", r.w, r.h, part, b)
+			}
+		}
+		return look{r.widget("wiki-past-list").Bounds(), r.widget("wiki-past-side").Bounds()}
+	}
+	r.w, r.h = 1280, 800
+	r.quiet(100 * time.Millisecond)
+	wide := past()
+	r.w, r.h = 390, 844
+	r.quiet(100 * time.Millisecond)
+	if l := past(); l.list.W < 300 || l.side.W != l.list.W || l.side.Y < l.list.Y+l.list.H {
+		t.Errorf("the list is at %+v and the rest at %+v", l.list, l.side)
+	}
+	r.p.Find("setup")
+	r.quiet(100 * time.Millisecond)
+	if b := r.widget("wiki-find-query").Bounds(); b.W < 300 || b.X+b.W > r.w {
+		t.Errorf("the search field is at %+v", b)
+	}
+	r.press("wiki-find-close")
+	r.w, r.h = 1280, 800
+	r.quiet(100 * time.Millisecond)
+	if l := past(); l != wide {
+		t.Errorf("wide again, it is %+v and was %+v", l, wide)
+	}
+}
+
+// A host with a button of its own for the chat gets no second one from the page.
+func TestAHostsOwnChatButton(t *testing.T) {
+	r := open(t, setup{opts: Options{OwnChatButton: true, ChatPanel: func() core.Widget { return inputs.NewLabel("the-chat", "Ask me") }}})
+	r.showing("/_index.md")
+	for _, it := range r.p.menuItems() {
+		if it.Label == "Ask the wiki" {
+			t.Error("the menu offers it")
+		}
+	}
+	if r.visible("wiki-ask") || r.p.ChatShown() {
+		t.Error("the page has a button, or shows the chat")
+	}
+	r.p.ToggleChat()
+	r.until("the chat", func() bool { return r.p.ChatShown() && r.visible("the-chat") })
+	r.p.ToggleChat()
+	r.until("the chat to be gone", func() bool { return !r.p.ChatShown() })
 }

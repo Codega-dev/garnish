@@ -33,7 +33,7 @@ const (
 var ignoreBudget = map[string]int{
 	"custom-spacing": 7,
 	"go-built-cells": 2,
-	"hand-wiring":    5,
+	"hand-wiring":    4,
 	"wire-config":    6,
 }
 

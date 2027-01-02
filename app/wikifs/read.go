@@ -17,8 +17,11 @@ type pageAnswer struct {
 	Hidden  bool   `json:"hidden"`
 }
 
-// readPage reads the repo path p at ref.
+// readPage reads the repo path p at ref, a page or a guide file.
 func (w *WikiFS) readPage(c conn, ref files.Ref, p string) (pageAnswer, error) {
+	if IsGuidePath(p) {
+		return w.readGuide(c, ref, p)
+	}
 	var out pageAnswer
 	err := w.call(c, "page", map[string]any{"path": p, "draft": string(ref)}, &out)
 	return out, err

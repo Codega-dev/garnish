@@ -12,16 +12,20 @@ import (
 	"strings"
 	"time"
 
+	"example.com/garnish/app/wikifs"
 	"example.com/garnish/docpage"
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/clock"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/overlay"
 	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/slides"
 )
 
 // Scenes are the states cmd/widget-shots draws of the whole page, each a name
@@ -125,7 +129,7 @@ var Scenes = map[string]func(*Stage){
 					map[string]any{"path": "about.md", "count": 2}, map[string]any{"path": "guides/setup.md", "count": 1}}}, op == "draft.publish"
 			}
 		})
-		s.p.sendPublish("d1")
+		s.p.sendPublish("d1", wikifs.PublishOptions{})
 		s.until(func() bool { return s.p.general != nil })
 	},
 	"missing": func(s *Stage) {
@@ -149,6 +153,14 @@ var Scenes = map[string]func(*Stage){
 		s.inGerman()
 		s.page("d1", "/en/ropes.md")
 		s.until(func() bool { return s.p.languageNotice() != nil })
+	},
+	"guide-outline": func(s *Stage) {
+		g := s.guidePane()
+		for row := range g.ids {
+			if row.Label == "Ropes on deck" {
+				g.tree.Select(row)
+			}
+		}
 	},
 	"guide": func(s *Stage) {
 		s.open("d1", "/en/deck/ropes.md")
@@ -183,20 +195,19 @@ var Scenes = map[string]func(*Stage){
 		s.until(func() bool { return s.p.review.signView != nil })
 		s.p.sendSignature("d1", "QA lead", nil)
 	},
-	"drafts": func(s *Stage) {
+	"compare": func(s *Stage) {
 		s.srv.With(func() {
-			s.srv.Pages["d1"]["about.md"] = sceneDoc("About us", "Changed.")
-			s.srv.Drafts["d1"].CreatorName = "Ada Moss"
-			s.srv.Drafts["d1"].Comments = "2026-12-21 09:12 Ada Moss: Please check the numbers on About us."
-			s.srv.Pages["d2"] = map[string]string{}
-			s.srv.Drafts["d2"] = &wikifake.Draft{Name: "Winter schedule", Creator: "bob@example.com", CreatorName: "Bob Hale", Errors: 1}
+			s.srv.Pages["d1"]["guides/setup.md"] = strings.Replace(s.srv.Pages["d1"]["guides/setup.md"], "about ten minutes", "less than five minutes", 1)
 		})
-		s.page("d1", "/about.md")
-		s.p.OpenDrafts()
-		s.until(func() bool { return s.p.draftsIn && s.p.listed.Len() == 2 })
-		row := core.FindByID(s.p, "wiki-draft-row").(*DraftRow)
-		row.toggle()
-		s.until(func() bool { return row.find("wiki-draft-own").Base().IsVisible() })
+		s.page("d1", "/guides/setup.md")
+		s.p.openChanges()
+		s.until(func() bool { return s.p.find("wiki-compare-box").IsVisible() })
+	},
+	"repos": func(s *Stage) {
+		s.page("", "/guides/setup.md")
+		if s.w < 600 {
+			s.p.docs.Show(docpage.PartFiles)
+		}
 	},
 	"find": func(s *Stage) {
 		s.page("", "/about.md")
@@ -214,19 +225,32 @@ var Scenes = map[string]func(*Stage){
 		})
 		s.p.toggleChat()
 	},
-	"history": func(s *Stage) {
-		s.srv.With(func() {
-			s.srv.History = []map[string]any{
-				{"sha": "abc", "date": "2026-12-21T10:00:00Z", "author": "Ada Lovelace", "message": "Say when to start", "diff": "@@ -5 +5 @@\n-Do this.\n+Do this first."},
-				{"sha": "def", "date": "2026-12-18T16:30:00Z", "author": "Grace Hopper", "message": "Add the setup guide", "diff": "+Do this."}}
-		})
+	"history-version": func(s *Stage) {
 		s.page("", "/guides/setup.md")
-		s.p.openHistory()
-		s.until(func() bool { return len(s.p.review.revisions) > 0 })
+		var was string
+		s.srv.With(func() {
+			was = s.srv.Keep("---\ntitle: Setup guide\nversion: 1\n---\n\nDo this.\n\n## Next steps\n\nRead [about us](/about/).\n")
+		})
+		s.p.showVersion(pastState{file: "/guides/setup.md"}, wikifs.Revision{Version: was, Date: "2026-12-18T16:30:00Z", Message: "Add the setup guide"})
+		s.until(func() bool { return s.p.lookup("wiki-version-page") != nil })
 	},
 	"new-page": func(s *Stage) {
 		s.page("d1", "/guides/setup.md")
 		s.p.openNew("/guides", "Moving day", false)
+	},
+	"deck":        func(s *Stage) { s.page("", "/talks/tour.ss") },
+	"deck-edited": func(s *Stage) { s.page("d1", "/talks/tour.ss") },
+	"deck-source": func(s *Stage) {
+		s.page("d1", "/talks/tour.ss")
+		core.FindByID(s.p, "editor-/talks/tour.ss-show-source").(*inputs.Button).TriggerClick()
+	},
+	"deck-presented": func(s *Stage) {
+		s.page("", "/talks/tour.ss")
+		s.present(1)
+	},
+	"new-deck": func(s *Stage) {
+		s.page("d1", "/talks/tour.ss")
+		s.p.openNewDeck("/talks", "Evening walk")
 	},
 	"edit": func(s *Stage) {
 		s.page("", "/guides/setup.md")
@@ -302,9 +326,11 @@ func (s *Stage) inGerman() {
 	s.until(func() bool { _, now := s.p.languages(); return now == "de" })
 }
 
-// languageScenes are the scenes of a wiki in three languages, and the last one's menu is
-// a guide.
-var languageScenes = []string{"language", "language-menu", "not-translated", "guide"}
+// languageScenes are the scenes of a wiki in three languages, and in guideScenes its
+// menu is guides.
+var languageScenes = append([]string{"language", "language-menu", "not-translated"}, guideScenes...)
+
+var guideScenes = []string{"guide", "guide-outline"}
 
 func scenePagesInLanguages() map[string]string {
 	return map[string]string{
@@ -338,7 +364,7 @@ func Scene(name string, w, h int) *Page {
 	if slices.Contains(languageScenes, name) {
 		pages = scenePagesInLanguages()
 	}
-	if name == "guide" {
+	if slices.Contains(guideScenes, name) {
 		maps.Copy(pages, map[string]string{
 			"en/crew.md":       sceneDoc("Crew book", "For everybody on board."),
 			"en/visitor.md":    sceneDoc("Visitor guide", "Report at the gate."),
@@ -348,6 +374,10 @@ func Scene(name string, w, h int) *Page {
 			"en/deck/fire.md":  sceneDoc("Fire", "Call out first."),
 		})
 	}
+	if strings.Contains(name, "deck") {
+		pages["talks/_index.md"] = sceneDoc("Talks", "What we show visitors.")
+		pages["talks/tour.ss"] = sceneTour
+	}
 	if name == "site" {
 		pages["guides/setup.md"] = strings.Replace(pages["guides/setup.md"], "\n---", "\nowner: Ada Moss\n---", 1)
 	}
@@ -355,11 +385,18 @@ func Scene(name string, w, h int) *Page {
 	if slices.Contains(languageScenes, name) {
 		s.srv.Languages = []string{"en", "de", "fr"}
 	}
-	if name == "guide" {
+	if slices.Contains(guideScenes, name) {
 		s.srv.Guides = map[string]string{
 			"books/crew.manifest":    "# On board\ntides.md\ndeck/ropes.md\n## Night\n$ deck/night.md\ndeck/watch.md\n# Safety\ndeck/fire.md\n",
 			"books/visitor.manifest": "tides.md\n",
 		}
+	}
+	if strings.HasPrefix(name, "repos") {
+		s.srv.AddRepo("yard", "The yard", "g2", map[string]string{"_index.md": sceneDoc("The yard", "Cranes and rails.")})
+		s.srv.AddRepo("runbooks", "Runbooks", "g3", map[string]string{"_index.md": sceneDoc("Runbooks", "What to do when.")})
+	}
+	if name == "guide-outline" {
+		s.srv.Guides["books/crew.manifest"] += "$ deck/nets.md\nvisitor.manifest\n"
 	}
 	s.p.Wire(Binding{Endpoint: s.srv.Endpoint(), Token: wikifake.Token, Viewer: Viewer{ID: "u1", Name: "Ada"}})
 	answer := make(chan struct{})
@@ -378,17 +415,39 @@ func Scene(name string, w, h int) *Page {
 	return s.p
 }
 
-// SceneOverlay draws the dialog that is open over a scene.
+// SceneOverlay draws the dialogs that are open over a scene, a question on top.
 func SceneOverlay(w core.Widget, surf canvas.Surface) {
+	ask := w.(*Page).dialog("wiki-ask-dialog")
 	for _, d := range w.(*Page).modals {
-		if d.IsOpen() {
+		if d.IsOpen() && d != ask {
 			d.DrawOverlay(surf)
 		}
+	}
+	if ask.IsOpen() {
+		ask.DrawOverlay(surf)
+	}
+	if presentation != nil {
+		presentation.DrawOverlay(surf)
+		presentation = nil
 	}
 	if m := w.(*Page).bar.langs; m.IsOpen() {
 		m.DrawOverlay(surf)
 	}
 	dispatch.SetFocus(nil)
+}
+
+// guidePane opens a guide and waits for what the server says of it.
+func (s *Stage) guidePane() *GuidePane {
+	const file = "/books/crew.manifest"
+	s.open("d1", file)
+	var g *GuidePane
+	s.until(func() bool {
+		for w := core.Widget(s.p.docs.EditorAt(file)); w != nil && g == nil; w = w.Parent() {
+			g, _ = w.(*GuidePane)
+		}
+		return g != nil && g.checked != "" && g.editable
+	})
+	return g
 }
 
 func (s *Stage) frame() {
@@ -408,6 +467,9 @@ func (s *Stage) frame() {
 		if d.IsOpen() {
 			update(d)
 		}
+	}
+	if presentation != nil {
+		update(presentation)
 	}
 }
 
@@ -446,4 +508,58 @@ func (s *Stage) open(ref files.Ref, path string) {
 func (s *Stage) typeText(text string) {
 	ed := s.p.docs.EditorAt(s.p.active)
 	ed.InsertText(editors.Position{NodeID: editors.LeavesInOrder(ed.Doc)[0].NodeID()}, text)
+}
+
+const sceneTour = `---
+title: Harbour tour
+---
+
+---
+title: Welcome
+background: "#dbeafe"
+---
+
+# Welcome to the harbour
+
+A walk of an hour, along the quay
+
+---
+title: What we see
+---
+
+# What we see
+
+1. The fish market, open until noon
+2. The [old crane](/about/)
+3. The lighthouse
+
+> Mind the ropes.
+
+---
+title: Boats
+---
+
+# Boats at the quay
+
+| Boat | Built |
+|---|---|
+| Dory | 1931 |
+| Tern | 1958 |
+`
+
+func (s *Stage) deck() *slides.Deck {
+	return core.FindByID(s.p, "editor-/talks/tour.ss").(*docpage.SlidesTabPane).Deck()
+}
+
+// presentation is the dialog of the scene's deck while it is shown full screen. It is in
+// no tree, as every overlay.
+var presentation *dialogs.Dialog
+
+// present shows slide i full screen.
+func (s *Stage) present(i int) {
+	d := dispatch.NewDispatcher()
+	d.AttachOverlayLayer(overlay.NewLayer())
+	defer dispatch.SetActiveDispatcher(dispatch.SetActiveDispatcher(d))
+	s.deck().Present(i)
+	presentation = overlay.Widgets()[0].(*dialogs.Dialog)
 }

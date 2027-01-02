@@ -42,6 +42,14 @@ func (page *Page) Build() {
 	files_explorer_new_file.SetTooltip("New file")
 	files_explorer_new_file.SetFixedSize(theme.Active().Tokens.Space(6), theme.Active().Tokens.Space(6))
 	files_explorer_bar.AddChild(files_explorer_new_file)
+	files_explorer_new_slides := inputs.NewButton("files-explorer-new-slides", "")
+	catalog.ApplyVariant(files_explorer_new_slides, "Button", "Icon")
+	files_explorer_new_slides.SetVisible(false)
+	files_explorer_new_slides.SetIconName("slideshow")
+	files_explorer_new_slides.SetSize(theme.ButtonSizeSmall)
+	files_explorer_new_slides.SetTooltip("New presentation")
+	files_explorer_new_slides.SetFixedSize(theme.Active().Tokens.Space(6), theme.Active().Tokens.Space(6))
+	files_explorer_bar.AddChild(files_explorer_new_slides)
 	files_explorer_new_folder := inputs.NewButton("files-explorer-new-folder", "")
 	catalog.ApplyVariant(files_explorer_new_folder, "Button", "Icon")
 	files_explorer_new_folder.SetVisible(false)
@@ -57,6 +65,11 @@ func (page *Page) Build() {
 	files_explorer_close.SetTooltip("Close the list")
 	files_explorer_bar.AddChild(files_explorer_close)
 	files_explorer_slot.AddChild(files_explorer_bar)
+	files_explorer_header := inputs.NewContainer("files-explorer-header")
+	catalog.ApplyVariant(files_explorer_header, "Container", "Plain")
+	files_explorer_header.SetLayout(layout.NewVerticalLayout(0))
+	files_explorer_header.SetVisible(false)
+	files_explorer_slot.AddChild(files_explorer_header)
 	files_page_explorer := files.NewFileExplorer("files-page-explorer")
 	files_page_explorer.Resizable = false
 	files_page_explorer.HideToolbar = true
@@ -109,6 +122,7 @@ func (page *Page) Build() {
 
 	// Wires
 	files_explorer_new_file.SubscribeClicked(func() { page.promptNewFile() })
+	files_explorer_new_slides.SubscribeClicked(func() { page.newSlides() })
 	files_explorer_new_folder.SubscribeClicked(func() { page.promptNewFolder() })
 	files_explorer_close.SubscribeClicked(func() { page.showDocument() })
 	files_editors_tabs.SubscribeTabChanged(func(_ int) { page.tabChanged() })

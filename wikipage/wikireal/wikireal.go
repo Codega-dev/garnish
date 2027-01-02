@@ -156,6 +156,24 @@ func (s *Server) Speak(folders string) {
 	s.control(http.MethodPost, "/languages", url.Values{"folders": {folders}}, "")
 }
 
+// AddRepository gives the wiki a second repository of these pages, in which only the
+// named people have a role, and returns when they can read it: they are its editors.
+func (s *Server) AddRepository(name, title string, pages map[string]string, editors ...string) {
+	s.t.Helper()
+	body, err := json.Marshal(pages)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.control(http.MethodPost, "/repository", url.Values{"name": {name}, "title": {title}, "editor": editors}, string(body))
+}
+
+// AddSearch installs omni's search plugin, with models that are made up, gives it the wiki's
+// pages, and lets one person use it. omni restarts for it.
+func (s *Server) AddSearch(who string) {
+	s.t.Helper()
+	s.control(http.MethodPost, "/search", url.Values{"who": {who}}, "")
+}
+
 // PublishApp publishes the built web app in dir (an absolute path), which the server
 // then has at "/".
 func (s *Server) PublishApp(dir string) {

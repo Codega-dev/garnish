@@ -781,13 +781,19 @@ func resolveWire(pw pendingWire, nodes map[string]*models.NodeJSON, builders map
 		w.ReceiverID = receiverNode.ID
 		w.ReceiverType = receiverEntry.Type
 	}
+	known := false
 	if entry := reg.Get(senderType); entry != nil {
 		for _, sig := range entry.Signals {
 			if sig.Name == pw.signalName {
-				w.SignalParamType = sig.ParamType
+				w.SignalParamType, known = sig.ParamType, true
 				break
 			}
 		}
+	}
+	if !known && len(pw.signalParamTypes) == 1 {
+		// Only the source says what a signal outside the catalog brings; without it a
+		// save would write a closure that does not compile.
+		w.SignalParamTypes = append([]string(nil), pw.signalParamTypes...)
 	}
 	return w, true
 }

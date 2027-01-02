@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"example.com/garnish/app/servedpage"
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dispatch"
@@ -17,81 +18,18 @@ import (
 	"github.com/ricochet2200/glimmer/nav"
 )
 
-// draftRow is the row of a draft in the list, nil when it has none.
-func (r *rig) draftRow(ref files.Ref) *DraftRow {
-	for _, w := range r.widget("wiki-drafts-list").Children() {
-		if row, ok := w.(*DraftRow); ok && row.ref == ref {
-			return row
-		}
-	}
-	return nil
-}
-
-// inRow clicks a part of a draft's row.
-func (r *rig) inRow(ref files.Ref, id string) {
+// onDraft does to a draft of the list what the plugin's page has a button for.
+func (r *rig) onDraft(ref files.Ref, command string) {
 	r.Helper()
-	r.until("the row of "+string(ref), func() bool { return r.p.DraftsShown() && r.draftRow(ref) != nil })
-	r.frame()
-	b := core.FindByID(r.draftRow(ref), id).Bounds()
-	if b.W == 0 || b.H == 0 || b.X+b.W > r.w {
-		r.Fatalf("%s of %s is at %+v", id, ref, b)
-	}
-	r.clickAt(b.X+min(b.W/2, 20), b.Y+b.H/2)
-}
-
-func (r *rig) rowText(ref files.Ref, id string) string {
-	switch w := core.FindByID(r.draftRow(ref), id).(type) {
-	case *inputs.Label:
-		return w.Text
-	case *inputs.Link:
-		return w.Text
-	}
-	return ""
-}
-
-func (r *rig) rowShows(ref files.Ref, id string) bool {
-	return core.FindByID(r.draftRow(ref), id).Base().IsVisible()
+	r.until("the draft "+string(ref), func() bool { return r.p.DraftsShown() && r.p.draftRow(ref) != nil && r.p.accessIn })
+	r.does(command, servedpage.Args{"draft": string(ref)})
 }
 
 func twoDrafts(s *wikifake.Server) {
 	s.Pages["d1"]["guides/tools.md"] = doc("Tools", "Changed.")
-	s.Drafts["d1"].Comments = "2026-12-21 ada: please look"
 	s.Pages["d2"] = maps.Clone(s.Pages[""])
 	s.Pages["d2"]["about.md"] = doc("About us", "Of the second.")
 	s.Drafts["d2"] = &wikifake.Draft{Name: "Second", Creator: "bob@example.com", CreatorName: "Bob Hale", Errors: 1}
-}
-
-// The list says how every draft is doing, and a row opens for more.
-func TestDraftsList(t *testing.T) {
-	r := open(t, setup{srv: twoDrafts})
-	r.showing("/_index.md")
-	r.menu("Drafts…")
-	r.until("both drafts", func() bool { return r.draftRow("d1") != nil && r.draftRow("d2") != nil })
-	if r.p.docs.IsVisible() || !r.visible("wiki-drafts-scroll") || r.visible("wiki-drafts-state") {
-		t.Error("the list is not in the place of the pages")
-	}
-	if got := r.rowText("d2", "wiki-draft-who"); got != "Made by Bob Hale, 2026-12-20 09:30" {
-		t.Errorf("who made it: %q", got)
-	}
-	if chip := core.FindByID(r.draftRow("d2"), "wiki-draft-errors").(*inputs.Chip); !chip.IsVisible() || chip.Label.Text != "1 error" || r.rowShows("d1", "wiki-draft-errors") {
-		t.Errorf("the errors: %q", chip.Label.Text)
-	}
-	r.inRow("d1", "wiki-draft-more")
-	r.until("the details", func() bool { return r.rowText("d1", "wiki-draft-pages") != "" })
-	contains(t, "pages", r.rowText("d1", "wiki-draft-pages"), "Tools")
-	contains(t, "comments", r.rowText("d1", "wiki-draft-comments"), "please look")
-	// The list changes: the open row stays as it is.
-	was := r.draftRow("d1")
-	r.inRow("d2", "wiki-draft-discard")
-	r.press("wiki-ask-ok")
-	r.until("the second to go", func() bool { return r.draftRow("d2") == nil })
-	if !r.p.DraftsShown() || r.draftRow("d1") != was || !r.rowShows("d1", "wiki-draft-details") {
-		t.Error("the list was left, or drawn anew")
-	}
-	r.inRow("d1", "wiki-draft-more")
-	if r.rowShows("d1", "wiki-draft-details") {
-		t.Error("the details stay open")
-	}
 }
 
 // A draft opens where it changes something, and text that is not saved is asked about.
@@ -100,7 +38,7 @@ func TestOpenADraftOfTheList(t *testing.T) {
 	r.draft("d1")
 	r.typeText("mine ")
 	r.p.OpenDrafts()
-	r.inRow("d2", "wiki-draft-name")
+	r.onDraft("d2", "open_draft")
 	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
 	r.press("wiki-ask-cancel")
 	if !r.p.DraftsShown() || r.p.ref != "d1" || !r.p.HasUnsavedChanges() {
@@ -109,7 +47,7 @@ func TestOpenADraftOfTheList(t *testing.T) {
 	r.press("wiki-drafts-back")
 	contains(t, "text", r.ed().Source(), "mine ")
 	r.p.OpenDrafts()
-	r.inRow("d2", "wiki-draft-edit")
+	r.onDraft("d2", "open_draft")
 	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
 	r.press("wiki-ask-other")
 	r.showing("/about.md")
@@ -119,11 +57,11 @@ func TestOpenADraftOfTheList(t *testing.T) {
 	// A page in front that the draft changes stays in front.
 	r.page("/guides/tools.md")
 	r.p.OpenDrafts()
-	r.inRow("d1", "wiki-draft-name")
+	r.onDraft("d1", "open_draft")
 	r.until("the first draft", func() bool { return r.p.ref == "d1" && r.p.active == "/guides/tools.md" })
 	// The draft that is open already is just shown.
 	r.p.OpenDrafts()
-	r.inRow("d1", "wiki-draft-name")
+	r.onDraft("d1", "open_draft")
 	if r.p.DraftsShown() || r.p.active != "/guides/tools.md" {
 		t.Errorf("list %v, page %q", r.p.DraftsShown(), r.p.active)
 	}
@@ -135,9 +73,9 @@ func TestPublishFromTheList(t *testing.T) {
 	r := open(t, setup{opts: solo(), srv: twoDrafts})
 	r.draft("d1")
 	r.p.OpenDrafts()
-	r.inRow("d1", "wiki-draft-publish")
-	r.press("wiki-ask-ok")
-	r.until("it to be published", func() bool { return r.draftRow("d1") == nil && r.p.ref == "" })
+	r.onDraft("d1", "publish")
+	r.sends("d1")
+	r.until("it to be published", func() bool { return r.p.draftRow("d1") == nil && r.p.ref == "" })
 	r.until("the page behind", func() bool { return r.p.active != "" })
 	if !r.p.DraftsShown() || h.url != "#/?view=drafts" {
 		t.Errorf("list %v at %q", r.p.DraftsShown(), h.url)
@@ -147,30 +85,17 @@ func TestPublishFromTheList(t *testing.T) {
 			return http.StatusOK, map[string]any{"status": "invalid", "new_errors": []map[string]any{{"path": "about.md", "message": "no title"}}}, op == "draft.publish"
 		}
 	})
-	r.inRow("d2", "wiki-draft-publish")
-	r.press("wiki-ask-ok")
+	r.onDraft("d2", "publish")
+	r.sends("d2")
 	r.until("why not", func() bool { return strings.Contains(r.notice(), "1 problem to fix") })
 	if r.p.DraftsShown() || h.url == "#/?view=drafts" {
 		t.Errorf("list %v at %q", r.p.DraftsShown(), h.url)
 	}
 }
 
-// What a person may not do has no button.
-func TestTheListForReaders(t *testing.T) {
-	r := open(t, setup{srv: func(s *wikifake.Server) { s.Access = map[string]any{"read": true} }})
-	r.p.OpenDrafts()
-	r.until("the draft and the rights", func() bool { return r.draftRow("d1") != nil && r.p.accessIn })
-	for _, id := range []string{"wiki-draft-edit", "wiki-draft-publish", "wiki-draft-discard"} {
-		if r.rowShows("d1", id) {
-			t.Errorf("%s shows", id)
-		}
-	}
-	r.inRow("d1", "wiki-draft-name")
-	r.until("the draft", func() bool { return r.p.ref == "d1" && !r.p.DraftsShown() })
-}
-
+// The page is asked for once the drafts are known, and again when it was missing.
 func TestTheListWithoutDrafts(t *testing.T) {
-	r := open(t, setup{srv: func(s *wikifake.Server) { delete(s.Drafts, "d1"); delete(s.Pages, "d1") }})
+	r := open(t, setup{})
 	r.until("the rights and drafts", func() bool { return r.p.accessIn && r.p.draftsIn })
 	state := r.widget("wiki-drafts-state").(*inputs.EmptyState)
 	stop := r.refuse("drafts.list", http.StatusBadGateway, "DOWN", "the store is down")
@@ -178,19 +103,29 @@ func TestTheListWithoutDrafts(t *testing.T) {
 	r.until("what is wrong", func() bool { return state.Title == "The drafts could not be listed" })
 	contains(t, "hint", state.Hint, "the store is down")
 	stop()
-	r.p.draftsAction()
-	r.until("no drafts", func() bool { return state.Title == "No drafts" && state.ActionText == "New draft" })
-	r.p.draftsAction()
+	r.press("wiki-drafts-state-action")
+	r.until("the page's place", func() bool { return r.visible("wiki-drafts-served") && !state.IsVisible() })
+	if v := r.p.servedList.view; v == nil || !v.Missing() {
+		t.Error("a page that the server has not is not told of")
+	}
+	r.does("new_draft", nil)
 	if !r.isOpen("wiki-edit-dialog") {
 		t.Error("New draft asks nothing")
 	}
+	r.p.closeDialog("wiki-edit-dialog")
+
+	r.press("served-missing-close")
+	r.until("the pages", func() bool { return !r.p.DraftsShown() })
+	r.srv.With(func() { r.srv.Views = []map[string]string{{"kind": "draft_list", "source": draftsPage}} })
+	r.p.OpenDrafts()
+	r.until("the page", func() bool { v := r.p.servedList.view; return v != nil && !v.Missing() })
 }
 
 // The list has an address, which no page can have, and Back and Forward go by it.
 func TestTheAddressOfTheDrafts(t *testing.T) {
 	h := history(t, "#/?view=drafts")
 	r := open(t, setup{opts: solo(), srv: twoDrafts})
-	r.until("the drafts", func() bool { return r.draftRow("d1") != nil })
+	r.until("the drafts", func() bool { return r.p.draftRow("d1") != nil })
 	if len(h.pushed) != 0 {
 		t.Errorf("starting pushed %q", h.pushed)
 	}
@@ -255,38 +190,72 @@ func TestTheAddressOfTheDraftsUnderAPrefix(t *testing.T) {
 	r.until("the drafts", func() bool { return r.p.DraftsShown() && app.active == 1 })
 }
 
-// On a phone everything of a row is on the screen, also with a long name, and the bar
-// and the host learn that it is narrow though the pages do not show.
-func TestTheListOnAPhone(t *testing.T) {
-	history(t, "#/?view=drafts")
-	r := open(t, setup{opts: solo(), srv: func(s *wikifake.Server) {
-		twoDrafts(s)
-		s.Drafts["d2"].Name = strings.Repeat("A long name ", 20)
-	}})
-	r.w, r.h = 390, 844
-	r.until("the drafts", func() bool { return r.draftRow("d2") != nil && r.p.accessIn && r.p.docs.Narrow() })
-	r.quiet(50 * time.Millisecond)
-	contains(t, "errors", r.rowText("d2", "wiki-draft-who"), "1 error")
-	for _, id := range []string{"wiki-draft-name", "wiki-draft-who", "wiki-draft-publish", "wiki-draft-discard", "wiki-draft-more"} {
-		if b := core.FindByID(r.draftRow("d2"), id).Bounds(); b.W <= 0 || b.X < 0 || b.X+b.W > r.w {
-			t.Errorf("%s is at %+v", id, b)
+// listed answers the plugin's page for the drafts with n of them, in windows.
+func listedDrafts(s *wikifake.Server, source string, n int, name func(i int) string) {
+	s.Views = []map[string]string{{"kind": "draft_list", "source": source}}
+	s.Answer = func(op string, req map[string]any) (int, any, bool) {
+		if op != "drafts.list" || req["rows"] != true {
+			return 0, nil, false
 		}
+		at, _ := req["offset"].(float64)
+		most, _ := req["limit"].(float64)
+		if most == 0 {
+			most = 50
+		}
+		rows := []any{}
+		for i := int(at); i < min(n, int(at+most)); i++ {
+			rows = append(rows, map[string]any{"key": fmt.Sprintf("m%03d", i), "label": name(i), "record": map[string]any{
+				"who": "Made by Ada Moss, 2026-12-20 09:30 · Not checked", "errors": "1 error", "after": i > 0, "open": i == 0, "closed": i > 0, "can_edit": true, "can_publish": true, "can_discard": true}})
+		}
+		return http.StatusOK, map[string]any{"rows": rows, "total": n, "listed": true}, true
 	}
-	if r.rowShows("d2", "wiki-draft-edit") {
-		t.Error("the name opens it, and the button takes its room")
-	}
-	r.w = 1280
-	r.until("the button", func() bool { return r.rowShows("d2", "wiki-draft-edit") })
 }
 
-// Many drafts scroll, and the keyboard goes through the rows.
-func TestManyDrafts(t *testing.T) {
-	r := open(t, setup{srv: func(s *wikifake.Server) {
-		for i := range 200 {
-			id := fmt.Sprintf("m%03d", i)
-			s.Pages[id] = map[string]string{"about.md": doc("About us", "Number "+id)}
-			s.Drafts[id] = &wikifake.Draft{Name: "Draft " + id, Creator: "ada@example.com"}
+// partOf is a part of the i-th draft in the plugin's page, nil when it is not there.
+func (r *rig) partOf(i int, id string) (found core.Widget) {
+	var walk func(core.Widget)
+	walk = func(w core.Widget) {
+		if w.ID() == id || strings.HasSuffix(w.ID(), "-"+id) {
+			if i--; i == -1 {
+				found = w
+			}
 		}
+		for _, c := range w.Children() {
+			walk(c)
+		}
+	}
+	walk(r.p.servedList.view)
+	return found
+}
+
+// On a phone everything of a draft is on the screen, also with a long name, and the bar
+// and the host learn that it is narrow though the pages do not show.
+func TestTheListOnAPhone(t *testing.T) {
+	source := pluginPage(t, "draft_list")
+	history(t, "#/?view=drafts")
+	r := open(t, setup{opts: solo(), srv: func(s *wikifake.Server) {
+		listedDrafts(s, source, 2, func(int) string { return strings.Repeat("A long name ", 20) })
+	}})
+	r.w, r.h = 390, 844
+	r.until("the drafts", func() bool {
+		return r.p.servedList.view != nil && r.partOf(1, "wiki-listed-name") != nil && r.p.accessIn && r.p.docs.Narrow()
+	})
+	r.quiet(100 * time.Millisecond)
+	for i, ids := range [][]string{{"wiki-listed-name", "wiki-listed-who", "wiki-listed-publish", "wiki-listed-discard", "wiki-listed-less", "wiki-listed-talk"},
+		{"wiki-listed-name", "wiki-listed-who", "wiki-listed-publish", "wiki-listed-discard", "wiki-listed-more"}} {
+		for _, id := range ids {
+			if b := r.partOf(i, id).Bounds(); b.W <= 0 || b.X < 0 || b.X+b.W > r.w {
+				t.Errorf("%s of draft %d is at %+v", id, i, b)
+			}
+		}
+	}
+}
+
+// Many drafts scroll, and the keyboard goes through them.
+func TestManyDrafts(t *testing.T) {
+	source := pluginPage(t, "draft_list")
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		listedDrafts(s, source, 200, func(i int) string { return fmt.Sprintf("Draft %d", i) })
 	}})
 	r.showing("/_index.md")
 	r.p.focus(r.ed())
@@ -294,24 +263,19 @@ func TestManyDrafts(t *testing.T) {
 	if dispatch.Focused() != nil {
 		t.Error("keys go to the page behind the list")
 	}
-	r.until("the drafts", func() bool { return r.draftRow("m199") != nil })
+	r.until("the drafts", func() bool { return r.p.servedList.view != nil && r.partOf(20, "wiki-listed-name") != nil })
 	r.frame()
-	last := core.FindByID(r.draftRow("m199"), "wiki-draft-name")
-	if last.Bounds().Y < r.h {
-		t.Fatalf("the last is at %+v", last.Bounds())
-	}
 	r.p.focus(r.widget("wiki-drafts-back"))
 	d := r.mw.Dispatcher()
 	d.SimulateKeyDown(r.p, core.KeyTab, 0)
-	if got := dispatch.Focused(); got != core.FindByID(r.draftRow("d1"), "wiki-draft-name") {
+	if got := dispatch.Focused(); got != r.partOf(0, "wiki-listed-name") {
 		t.Fatalf("Tab leads to %v", got)
 	}
-	for range 100 {
+	for range 60 {
 		d.SimulateKeyDown(r.p, core.KeyTab, 0)
 		r.frame()
 	}
 	if b := dispatch.Focused().Bounds(); b.Y < 0 || b.Y+b.H > r.h {
 		t.Errorf("the keyboard is at %+v, off the screen", b)
 	}
-	d.SimulateKeyDown(r.p, core.KeyEnter, 0)
 }

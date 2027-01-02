@@ -1,6 +1,7 @@
 package wikipage
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -155,8 +156,7 @@ func (p *Page) sync() {
 			options = append(options, inputs.ComboOption{Value: value, Label: p.draftName(p.ref)})
 		}
 	}
-	b.pick.SetOptionPairs(options)
-	b.pick.SetValue(value)
+	offer(b.pick, options, value)
 	// A ComboBox takes a new value into its picture as it is laid out. One that is
 	// set between a layout and the draw after it, as here, would never show: the bar
 	// would go on naming the draft that was open before.
@@ -184,18 +184,41 @@ func (p *Page) sync() {
 	b.button("wiki-show-comments").SetVisible(b.comments && (b.narrow || !p.docs.Editable())) // else the toolbar has it
 	core.FindByID(b, "wiki-read-actions").Base().SetVisible(reads)
 	buttons := p.active != "" && !b.narrow // else they are in the menu
-	b.button("wiki-read-pdf").SetVisible(buttons)
+	b.button("wiki-read-pdf").SetVisible(buttons && !wikifs.IsDataFile(p.active))
 	b.button("wiki-read-history").SetVisible(buttons)
 	b.button("wiki-read-edit").SetVisible(p.access.Edit)
 	b.button("wiki-edit").SetVisible(p.ref == "" && p.access.Edit && !reads)
-	b.button("wiki-publish").SetVisible(p.ref != "" && p.access.Publish)
-	b.button("wiki-ask").SetVisible(p.opts.ChatPanel != nil && !b.narrow && !reads) // then it is in the menu
+	b.button("wiki-publish").SetVisible(p.ref != "" && p.access.Publish && !p.draftGone())
+	b.button("wiki-ask").SetVisible(p.offersChat() && !b.narrow && !reads) // then it is in the menu
 	b.show(p.notice())
 	b.Repaint()
 }
 
+// offer shows options in pick, and the one that value names as chosen, or none when it
+// names none of them. What is chosen is let go first: a ComboBox that loses it with the old
+// options says that it changed, as it does when a person picks. A list that is open and
+// says all this already is left alone, as new options close it.
+func offer(pick *inputs.ComboBox, options []inputs.ComboOption, value string) {
+	labels, values := make([]string, len(options)), make([]string, len(options))
+	for i, o := range options {
+		labels[i], values[i] = o.Label, o.Value
+	}
+	if pick.Expanded() && pick.Value() == value && slices.Equal(pick.Options(), labels) && slices.Equal(pick.OptionValues(), values) {
+		return
+	}
+	pick.SetValue("")
+	pick.SetOptionPairs(options)
+	pick.SetValue(value)
+}
+
 // notice is the message that matters most now.
 func (p *Page) notice() *notice {
+	if n := p.lostRepo(); n != nil {
+		return n
+	}
+	if p.draftGone() { // no other is worth doing something about then
+		return p.goneNotice()
+	}
 	if p.missing != nil {
 		return p.missing
 	}
@@ -208,9 +231,15 @@ func (p *Page) notice() *notice {
 	if p.general != nil {
 		return p.general
 	}
+	if n := p.unreadNotice(); n != nil {
+		return n
+	}
 	if p.accessErr != nil {
 		return &notice{severity: inputs.NoticeWarning, text: "You can only read for now: what you may do here could not be found out (" + plain(p.accessErr) + ").",
 			actions: []noticeAction{{"Try again", p.loadAccess}}}
+	}
+	if n := p.jobNotice(); n != nil {
+		return n
 	}
 	return p.languageNotice()
 }
@@ -257,15 +286,6 @@ func setRows(t *inputs.Tree, labels []string) {
 	})
 }
 
-// rowOf is the place of a node among its list's rows, or -1 for a nil or
-// unknown node. The index comes from the source's RowKey, not from Root.
-func rowOf(t *inputs.Tree, n *inputs.TreeNode) int {
-	if t == nil || n == nil {
-		return -1
-	}
-	return indexOfKey(t.RowKeyOf(n))
-}
-
 // indexOfKey turns a row key made by setRows back into its index.
 func indexOfKey(key inputs.RowKey) int {
 	if key == "" {
@@ -276,13 +296,6 @@ func indexOfKey(key inputs.RowKey) int {
 		return -1
 	}
 	return i
-}
-
-// selectRow selects the i-th visible row, if there is one.
-func selectRow(t *inputs.Tree, i int) {
-	if nodes := t.VisibleNodes(); i >= 0 && i < len(nodes) {
-		t.Select(nodes[i])
-	}
 }
 
 func (b *DraftBar) noticeRow(ev inputs.RowActivated) {
@@ -327,8 +340,9 @@ func (b *DraftBar) more() {
 // menuItems are the actions that apply now.
 func (p *Page) menuItems() []menus.MenuItem {
 	sep := menus.MenuItem{}
-	items := []menus.MenuItem{{Label: "Find a page…", IconName: theme.IconSearch, OnClick: func() { p.openFind("") }}}
-	if p.opts.ChatPanel != nil && (p.bar.narrow || p.reads()) {
+	items := []menus.MenuItem{{Label: "Find a page…", IconName: theme.IconSearch, OnClick: func() { p.openFind("") }},
+		{Label: "Search the pages…", IconName: theme.IconSearch, OnClick: func() { p.OpenSearch("") }}}
+	if p.offersChat() && (p.bar.narrow || p.reads()) {
 		items = append(items, menus.MenuItem{Label: "Ask the wiki", OnClick: p.toggleChat})
 	}
 	if p.bar.crowded {
@@ -337,23 +351,47 @@ func (p *Page) menuItems() []menus.MenuItem {
 	}
 	if p.canEdit() {
 		items = append(items, menus.MenuItem{Label: "New page…", IconName: theme.IconAdd, OnClick: func() { p.openNew(p.folderInFront(), "", false) }},
+			menus.MenuItem{Label: "New presentation…", IconName: "slideshow", OnClick: func() { p.openNewDeck(p.folderInFront(), "") }},
 			menus.MenuItem{Label: "Save all", Disabled: !p.unsavedText(), OnClick: p.SaveAll})
 	}
 	items = append(items, sep)
-	if p.active != "" && (p.bar.narrow || !p.reads()) { // else they have buttons
-		items = append(items, menus.MenuItem{Label: "Page history…", OnClick: p.openHistory},
-			menus.MenuItem{Label: "Save as PDF…", OnClick: p.savePDF})
+	if wikifs.IsGuidePath(p.active) {
+		g := wikifs.Guide{File: p.active, Title: p.guideTitle(p.active)}
+		items = append(items, menus.MenuItem{Label: "Save “" + g.Title + "” as PDF…", OnClick: func() { p.saveGuidePDF(g) }})
+	} else if p.active != "" && (p.bar.narrow || !p.reads()) { // else they have buttons
+		items = append(items, menus.MenuItem{Label: "Page history…", OnClick: p.openHistory})
+		if !wikifs.IsDataFile(p.active) {
+			items = append(items, menus.MenuItem{Label: "Save as PDF…", OnClick: p.savePDF})
+		}
 		for _, g := range p.wiki.GuidesOf(p.active, p.ref) {
 			items = append(items, menus.MenuItem{Label: "Save “" + g.Title + "” as PDF…", OnClick: func() { p.saveGuidePDF(g) }})
 		}
 	}
+	if p.access.Edit && !p.reads() {
+		items = append(items, menus.MenuItem{Label: "Guides…", IconName: "menu_book", OnClick: p.openGuides})
+	}
 	items = append(items, menus.MenuItem{Label: "Drafts…", OnClick: p.OpenDrafts})
-	if p.ref != "" {
+	if p.access.Edit {
+		items = append(items, menus.MenuItem{Label: "Problems in the wiki…", OnClick: p.OpenProblems})
+	}
+	if p.access.Edit && p.HasLanguages() {
+		items = append(items, menus.MenuItem{Label: "Languages…", OnClick: p.OpenLanguages})
+	}
+	if p.ref != "" && !p.draftGone() {
 		items = append(items, menus.MenuItem{Label: "Signatures…", OnClick: p.openSignatures})
+		if p.docs.EditorAt(p.active) != nil && strings.HasSuffix(p.active, ".md") {
+			items = append(items, menus.MenuItem{Label: "Changes on this page…", OnClick: p.openChanges})
+		}
 	}
 	if p.access.Edit {
 		items = append(items, sep, menus.MenuItem{Label: "New draft…", OnClick: p.openEdit})
-		if p.ref != "" {
+		if p.ref != "" && !p.draftGone() { // the list of drafts may not have it yet
+			items = append(items, menus.MenuItem{Label: "Changes in this draft…", OnClick: func() { p.openDraftChanges(p.ref) }},
+				menus.MenuItem{Label: "Bring in published changes", OnClick: func() { p.syncDraft(p.ref) }})
+			if d := p.draftRow(p.ref); d != nil && d.Schedule != nil {
+				items = append(items, menus.MenuItem{Label: "Cancel the schedule", OnClick: func() { p.cancelSchedule(p.ref) }})
+			}
+			items = append(items, p.draftItems()...)
 			items = append(items, menus.MenuItem{Label: "Discard this draft…", OnClick: func() { p.discard(p.ref) }})
 		}
 	}
@@ -451,6 +489,9 @@ func (p *Page) draftStatus(d wikifs.Draft) []string {
 		if r.Unreadable > 0 {
 			out = append(out, count(r.Unreadable, "unreadable review"))
 		}
+	}
+	if text := scheduleText(d.Schedule); text != "" {
+		out = append(out, text)
 	}
 	return out
 }

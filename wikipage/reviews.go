@@ -154,6 +154,21 @@ func (p *Page) leave(next, cancel func()) {
 	}
 }
 
+// leaveUnsent runs next, after asking when a comment is being written that it would lose.
+func (p *Page) leaveUnsent(next, cancel func()) {
+	files := p.docs.UnsentComments()
+	if len(files) == 0 {
+		next()
+		return
+	}
+	names := make([]string, len(files))
+	for i, f := range files {
+		names[i] = p.PageTitle(f)
+	}
+	p.askFirst(question{title: "Leave without your comment?", body: "What you are writing in the comments on " + andList(names) + " is not sent. If you leave now, it is lost.",
+		ok: "Leave without it", onOK: next, cancel: cancel})
+}
+
 func andList(names []string) string {
 	out := ""
 	for i, n := range names {

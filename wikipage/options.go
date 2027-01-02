@@ -15,7 +15,9 @@ type Binding struct {
 	Endpoint string
 	Token    string
 	Viewer   Viewer
-	// Relay carries co-editing. Nil means drafts are edited alone.
+	// Relay carries co-editing. Nil means drafts are edited alone. In a wiki of several
+	// repositories it has to be a collab.GroupRelay, as gqlrelay's is: any other would
+	// send in no repository's group, so there drafts are edited alone too.
 	Relay collab.Relay
 }
 
@@ -35,12 +37,14 @@ type Options struct {
 	// is opened, and again after another person signed in. Nil hides the button.
 	// OfferChat changes it later.
 	ChatPanel func() core.Widget
+	// OwnChatButton says that the host has a button of its own for the drawer, which
+	// calls ToggleChat: the page shows none.
+	OwnChatButton bool
 	// Routes gives every page an address. Nil means pages have none.
 	Routes *Routes
-	// ServedView shows one of the plugin's own screens (drafts, history,
-	// signatures) from its glimmer source. Nil, or an error, shows wikipage's
-	// own version of that screen, which has the same fields and buttons. The drafts
-	// screen shows in the details of a draft's row, which has the name and buttons.
+	// ServedView draws the plugin's screen of a draft's signatures (kind "signatures")
+	// from its glimmer source. Nil, or an error, shows wikipage's own, which has the same
+	// fields and buttons. The plugin's other screens are pages that wikipage shows itself.
 	ServedView func(kind, source string, commands map[string]func()) (ServedView, error)
 	// SigningProof has the person sign in again and answers the proof
 	// (POST /auth/sign/... on the server; signin.Prove does it). It is called each
@@ -51,8 +55,8 @@ type Options struct {
 	// App names the application, in lower case: what a person chose is kept under it
 	// (app/userstore). "" is "garnish".
 	App string
-	// SaveFile stores a file the person asked for. Nil asks where to save it on
-	// the desktop and downloads it in the browser.
+	// SaveFile stores a file the person asked for. Nil asks for the folder on the
+	// desktop and downloads it in the browser (app/savefile).
 	SaveFile func(name string, data []byte, done func(error))
 	// AsSite has published pages read as on a web site, for an application whose people
 	// read more than they write: one page at a time, without tabs, and above it buttons

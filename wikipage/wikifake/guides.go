@@ -15,7 +15,7 @@ func (s *Server) guideNodes(branch map[string]string, lang string) []map[string]
 	node := func(file, title string) map[string]any {
 		n := map[string]any{"slug": "", "title": title}
 		if src, ok := branch[file]; ok {
-			n["slug"] = strings.TrimSuffix(file, ".md")
+			n["slug"] = slugOf(file)
 			n["title"], n["hidden"] = front(src)
 			delete(rest, file)
 		}
@@ -28,7 +28,8 @@ func (s *Server) guideNodes(branch map[string]string, lang string) []map[string]
 		n["collapsed"] = true
 		return n
 	}
-	for _, file := range slices.Sorted(maps.Keys(s.Guides)) {
+	for _, file := range guidesIn(branch) {
+		delete(rest, file)
 		name := strings.TrimSuffix(path.Base(file), ".manifest")
 		own := s.fileAt(branch, path.Join(lang, name))
 		guide := within(node(own, name), own)
@@ -39,7 +40,7 @@ func (s *Server) guideNodes(branch map[string]string, lang string) []map[string]
 			kids, _ := parent["children"].([]map[string]any)
 			parent["children"] = append(kids, n)
 		}
-		lines := strings.Split(s.Guides[file], "\n")
+		lines := strings.Split(branch[file], "\n")
 		for i, line := range lines {
 			title := strings.TrimLeft(line, "#")
 			if depth := len(line) - len(title); depth > 0 {
@@ -53,7 +54,7 @@ func (s *Server) guideNodes(branch map[string]string, lang string) []map[string]
 				n := within(node(own, strings.TrimSpace(title)), own)
 				add(n)
 				in = append(in, n)
-			} else if at, ok := strings.CutSuffix(line, ".md"); ok && line[0] != '$' {
+			} else if at := slugOf(line); (at != line || isDeck(line)) && line[0] != '$' {
 				if page := s.fileAt(branch, path.Join(lang, at)); page != "" {
 					add(node(page, ""))
 				}

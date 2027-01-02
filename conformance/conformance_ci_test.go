@@ -120,12 +120,18 @@ func TestRealTreeCollectionRunsOnce(t *testing.T) {
 	}
 }
 
+// themeInUse is held by the runtime rules and by each parallel test that reads the
+// active theme. The runtime rules draw every widget, and one that paints under a
+// theme of its own (theme.With, as a slide does) sets the active theme meanwhile.
+var themeInUse sync.Mutex
+
 // runAllConcurrently returns what conformance.RunAll(cfg) followed by
 // runtime.RunAll(cfg) returns, with each static rule run by RunAll itself (cfg
-// narrowed to that one rule) on its own goroutine, and the runtime rules on
-// another. The rules are independent scans of the same trees, so the suite
-// costs about its slowest rule rather than their sum. The static findings are
-// re-merged in RunAll's order: file, then line, then rule.
+// narrowed to that one rule) on its own goroutine. The rules are independent
+// scans of the same trees, so they cost about the slowest one rather than their
+// sum. The runtime rules come after them, because a static rule may read the
+// theme too (see themeInUse). The static findings are re-merged in RunAll's
+// order: file, then line, then rule.
 func runAllConcurrently(cfg conformance.Config) []conformance.Finding {
 	var names []string
 	seen := map[string]bool{}
@@ -137,7 +143,6 @@ func runAllConcurrently(cfg conformance.Config) []conformance.Finding {
 	}
 	parts := make([][]conformance.Finding, len(names))
 	var static []conformance.Finding
-	var rt []conformance.Finding
 	var wg sync.WaitGroup
 	// Bound the rule goroutines to the number of CPUs: spawning one
 	// goroutine per rule (36) plus the runtime rules oversubscribes the
@@ -162,12 +167,10 @@ func runAllConcurrently(cfg conformance.Config) []conformance.Finding {
 			parts[i] = conformance.RunAll(one)
 		}()
 	}
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		rt = runtime.RunAll(cfg)
-	}()
 	wg.Wait()
+	themeInUse.Lock()
+	defer themeInUse.Unlock()
+	rt := runtime.RunAll(cfg)
 	for _, p := range parts {
 		static = append(static, p...)
 	}

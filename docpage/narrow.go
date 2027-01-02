@@ -51,10 +51,18 @@ func (p *Page) Show(part Part) {
 
 // Layout implements core.Widget.
 func (p *Page) Layout(r render.Rect) {
-	if r.W > 0 { // without room, as under a chat that covers it, it stays as it was
-		p.arrange(float64(r.W) < float64(core.BreakpointSm)*render.UIScale())
-	}
+	p.ArrangeFor(r.W) // without room, as under a chat that covers it, it stays as it was
 	p.BaseWidget.Layout(r)
+}
+
+// ArrangeFor sets up the page's parts for a width without laying them out. A host that
+// hides the page behind another calls it, so that Narrow keeps telling the truth.
+//
+// **Requires:** nothing; a width of 0 or less changes nothing.
+func (p *Page) ArrangeFor(width int) {
+	if width > 0 {
+		p.arrange(float64(width) < float64(core.BreakpointSm)*render.UIScale())
+	}
 }
 
 func (p *Page) arrange(narrow bool) {
@@ -85,6 +93,9 @@ func (p *Page) arrange(narrow bool) {
 	for i := 0; p.editorsTabs != nil && i < p.editorsTabs.Stack().Count(); i++ {
 		if pane, ok := p.editorsTabs.Stack().PageAt(i).(*ProseTabPane); ok {
 			pane.arrange(narrow, narrow && n.part == PartComments && n.comments)
+		}
+		if pane, ok := p.editorsTabs.Stack().PageAt(i).(*SlidesTabPane); ok {
+			pane.arrange(narrow)
 		}
 	}
 }

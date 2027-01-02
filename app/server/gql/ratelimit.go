@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"example.com/garnish/app/ratelimited"
 )
 
 // omni answers HTTP 429 when the caller's query-time budget is spent (see
@@ -56,8 +58,8 @@ var sleepFor = func(ctx context.Context, d time.Duration) error {
 // rateLimitMaxWait in total. build is called once per attempt because a
 // request body cannot be replayed. Any other response, or a transport
 // error, is returned as is; the caller owns the response body. When the
-// wait is exhausted, or ctx ends first, the result is a *RateLimitedError
-// (or ctx's error) and no response.
+// wait is exhausted, or would outlast ctx's deadline, the result is a
+// *RateLimitedError; a ctx cancelled during the wait gives ctx's error.
 func DoRateLimited(ctx context.Context, hc *http.Client, build func() (*http.Request, error)) (*http.Response, error) {
 	var waited time.Duration
 	for {
@@ -70,6 +72,7 @@ func DoRateLimited(ctx context.Context, hc *http.Client, build func() (*http.Req
 			return resp, err
 		}
 		retry := parseRetryAfter(resp.Header)
+		ratelimited.Refused(retry)
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		resp.Body.Close()
 		wait := retry
@@ -77,6 +80,9 @@ func DoRateLimited(ctx context.Context, hc *http.Client, build func() (*http.Req
 			wait = rateLimitFallbackWait
 		}
 		if waited+wait > rateLimitMaxWait {
+			return nil, &RateLimitedError{RetryAfter: retry, Body: strings.TrimSpace(string(body))}
+		}
+		if end, ok := ctx.Deadline(); ok && time.Until(end) < wait {
 			return nil, &RateLimitedError{RetryAfter: retry, Body: strings.TrimSpace(string(body))}
 		}
 		if err := sleepFor(ctx, wait); err != nil {

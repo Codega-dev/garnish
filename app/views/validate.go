@@ -10,12 +10,18 @@ import (
 	"example.com/garnish/app/models/datasetio"
 )
 
-// allowlistedSignals are the wire signals the renderer installs. Anything
-// else in a doc renders; its connection is skipped.
+// allowlistedSignals are the wire signals a page may name: those the renderer
+// installs, and those only an application's own reader does (app/servedpage), on which
+// the page renders here and its connection is skipped. Any other is a mistake in the
+// page.
 var allowlistedSignals = map[string]bool{
 	"Clicked":    true,
 	"RowClicked": true,
 	"Activated":  true,
+
+	"Changed":          true,
+	"Submitted":        true,
+	"SelectionChanged": true,
 }
 
 // ValidateDoc checks a served doc against everything the renderer needs,

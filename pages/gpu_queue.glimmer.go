@@ -134,6 +134,8 @@ func (gpuQueue *GpuQueue) Build() {
 	gpu_card_spark_temp.SetStretch(1, 0)
 	gpu_card_detail.AddChild(gpu_card_spark_temp)
 	gpu_detail.AddTab("Card", gpu_card_detail)
+	gpu_rule_card := newGpuRuleForm()
+	gpu_detail.AddTab("Rule", gpu_rule_card)
 	gpu_split.AddChild(gpu_detail)
 	gpu_page.AddChild(gpu_split)
 	gpuQueue.AddChild(gpu_page)

@@ -83,6 +83,11 @@ type Config struct {
 	// Tree filters it in memory over the complete row set instead.
 	RelationKeys map[string]string
 
+	// ShownOnly says the rows are only shown: no cell of them is edited and no
+	// row moved or deleted through a widget. The query then leaves out each
+	// row's `_access`, which the server works out column by column.
+	ShownOnly bool
+
 	// writeFields, when set by NewFromDataset, is the write field per Field
 	// (index-aligned), following datasetio's writeFieldFor rule. Nil for a
 	// direct New caller, which then falls back to each field's own name.
@@ -145,6 +150,7 @@ type Source struct {
 	schemaMu     sync.Mutex      // serialises the synchronous `_access` probe (pushdown.go)
 	accessProbed bool            // the `_access` probe has answered for this Source
 	accessOK     bool            // the probe found `_access` on the row type
+	shownOnly    bool            // Config.ShownOnly: never select `_access`
 	suspended    bool            // when true, Page yields no rows (master-detail SkipQuery)
 	dormant      bool            // true until Activate(); defers fetches and Watch connection
 	dormantCh    chan struct{}   // closed by Activate(); Watch blocks on it
@@ -152,14 +158,19 @@ type Source struct {
 	exhausted    bool            // last page returned fewer rows than requested — no more
 	pending      []pendingResult // queued results for Poll; written by goroutines, drained on UI goroutine
 	changes      core.Publisher[inputs.Change]
+	fetching     int  // page requests on the network now
+	reloadHeld   bool // a backend event came while fetching; one reload follows (publishReload)
 
 	// Rate-limit parking: after a 429 the source answers Page from
 	// memory until limitedUntil instead of hitting the network, so a
 	// subscription-driven reload storm degrades to quiet errors rather
 	// than holding the server's budget at zero. limitStreak counts
 	// consecutive limits for the fallback backoff.
+	// retryDue asks Poll for one reload when the park ends: nothing else
+	// would ask again, so a refused page would stay empty for good.
 	limitedUntil time.Time
 	limitStreak  int
+	retryDue     bool
 }
 
 // maxRateLimitBackoff caps the fallback park when the server sends no
@@ -175,6 +186,10 @@ var _ inputs.Poller = (*Source)(nil)
 // this automatically). Implements inputs.Poller.
 func (s *Source) Poll() {
 	s.mu.Lock()
+	if s.retryDue && !time.Now().Before(s.limitedUntil) {
+		s.retryDue = false
+		s.queueReloadLocked()
+	}
 	// Hand the queue off whole: a result queued while these are delivered
 	// starts a fresh slice. Reusing the backing array (pending[:0]) let it
 	// overwrite a result not yet delivered.
@@ -440,6 +455,7 @@ func New(cfg Config) *Source {
 			return m
 		}(),
 		pageSize:  pageSize,
+		shownOnly: cfg.ShownOnly,
 		http:      httpc,
 		dormant:   !cfg.Eager,
 		dormantCh: make(chan struct{}),
@@ -906,7 +922,11 @@ func (s *Source) Page(parent inputs.RowKey, offset, limit int, done func(inputs.
 		lim = s.pageSize
 	}
 
+	s.mu.Lock()
+	s.fetching++
+	s.mu.Unlock()
 	go func() {
+		defer s.fetchEnded()
 		// The probe is a network round-trip: it runs here, off the
 		// caller's goroutine.
 		if s.accessKnown() {
@@ -949,10 +969,21 @@ func (s *Source) Page(parent inputs.RowKey, offset, limit int, done func(inputs.
 	}()
 }
 
+// fetchEnded notes that a page request is over. The last one to end queues the
+// reload that backend events asked for meanwhile, after its own result.
+func (s *Source) fetchEnded() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fetching--
+	if s.fetching == 0 && s.reloadHeld {
+		s.queueReloadLocked()
+	}
+}
+
 // noteRateLimited parks fetching after a 429: it honors the server's
 // Retry-After when present, else backs off 5s doubling per consecutive
 // limit up to maxRateLimitBackoff. Any successful fetch resets the
-// streak (see Page).
+// streak (see Page). Poll reloads once when the wait is over.
 func (s *Source) noteRateLimited(retryAfter time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -965,6 +996,7 @@ func (s *Source) noteRateLimited(retryAfter time.Duration) {
 	}
 	s.limitStreak++
 	s.limitedUntil = time.Now().Add(wait)
+	s.retryDue = true
 }
 
 // enqueue adds a pending done-callback under the lock. Safe to call from

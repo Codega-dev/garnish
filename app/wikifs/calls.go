@@ -47,11 +47,35 @@ type Access struct {
 	Read    bool `json:"read"`
 	Edit    bool `json:"edit"`
 	Publish bool `json:"publish"`
+	// Improve: a text can be improved, once the server has a model (chat.models).
+	Improve bool `json:"improve"`
 }
 
 // Access asks what the caller may do (wiki.access).
 func (w *WikiFS) Access(done func(Access, error)) {
 	ask(w, "access", nil, map[string]any{}, done)
+}
+
+// Improve has the server's AI model write a better version of a piece of markdown
+// (wiki.improve). It can take minutes, and changes nothing.
+func (w *WikiFS) Improve(text string, done func(better string, err error)) {
+	ask(w, "improve", nil, map[string]any{"text": text}, func(a struct {
+		Text string `json:"text"`
+	}, err error) {
+		done(a.Text, err)
+	})
+}
+
+// Autolink answers a piece of the page p with links on the other pages it names
+// (wiki.autolink), and how many there are. It changes nothing.
+func (v *View) Autolink(p, text string, done func(linked string, links int, err error)) {
+	req := map[string]any{"path": strings.TrimPrefix(cleanPath(p), "/"), "text": text, "draft": string(v.ref)}
+	ask(v.w, "autolink", nil, req, func(a struct {
+		Text  string `json:"text"`
+		Links int    `json:"links"`
+	}, err error) {
+		done(a.Text, a.Links, err)
+	})
 }
 
 // CreateDraft makes an empty draft (wiki.draft.create).
@@ -91,9 +115,11 @@ const (
 	StatusInvalid    = "invalid"     // NewErrors would be published
 	StatusUnsigned   = "unsigned"    // Unsigned pages lack signatures
 	StatusUnresolved = "unresolved"  // Suggestions are still pending
+	StatusChangeLog  = "change_log"  // ChangeLogs say nothing about the change
 	StatusMoved      = "moved"       // the draft changed after it was checked
 	StatusTrunkMoved = "trunk_moved" // the published pages kept changing
 	StatusConflict   = "conflict"    // Conflicts were changed on both sides
+	StatusScheduled  = "scheduled"   // of ScheduleDraft: it will be published
 )
 
 // PublishResult is how a publish ended. Paths are FS paths.
@@ -107,6 +133,17 @@ type PublishResult struct {
 	Unsigned    []UnsignedPage  `json:"unsigned"`
 	Suggestions []SuggestionsOn `json:"suggestions"`
 	Conflicts   []ConflictFile  `json:"files"`
+	ChangeLogs  []OwedLog       `json:"change_logs"`
+	Schedule    *Schedule       `json:"schedule"` // of ScheduleDraft
+}
+
+// OwedLog is a guide whose Pages change while its own Page, which should say what
+// changed in it, does not.
+type OwedLog struct {
+	Guide string   `json:"guide"`
+	Title string   `json:"title"`
+	Page  string   `json:"page"`
+	Pages []string `json:"pages"`
 }
 
 // UnsignedPage is a page that lacks signatures: Missing must all sign, and one
@@ -124,6 +161,7 @@ type UnsignedPage struct {
 type SuggestionsOn struct {
 	Path       string `json:"path"`
 	Count      int    `json:"count"`
+	Published  int    `json:"published"` // of Count, published text a sync brought
 	Unreadable bool   `json:"unreadable"`
 }
 
@@ -135,23 +173,7 @@ type ConflictFile struct {
 // PublishDraft publishes a draft (wiki.draft.publish). A refusal is a result
 // with another status, not an error, except from a plugin too old to say.
 func (w *WikiFS) PublishDraft(ref files.Ref, done func(PublishResult, error)) {
-	req := map[string]any{"draft": string(ref), "statuses": true}
-	ask(w, "draft.publish", nil, req, func(r PublishResult, err error) {
-		if err == nil && r.Status == "" {
-			r.Status = StatusPublished
-		}
-		fsPaths(r.NewErrors, nil)
-		for i := range r.Unsigned {
-			r.Unsigned[i].Path = cleanPath(r.Unsigned[i].Path)
-		}
-		for i := range r.Suggestions {
-			r.Suggestions[i].Path = cleanPath(r.Suggestions[i].Path)
-		}
-		for i := range r.Conflicts {
-			r.Conflicts[i].Path = cleanPath(r.Conflicts[i].Path)
-		}
-		done(r, err)
-	})
+	w.PublishDraftWith(ref, PublishOptions{}, done)
 }
 
 // Validate checks source as the text of page p at ref, and answers p's own
@@ -185,7 +207,12 @@ func (w *WikiFS) MetaSchema(done func(json.RawMessage, error)) {
 // folderPage the page of a new folder called title (wiki.page_path). Nothing is
 // written.
 func (w *WikiFS) NewPagePath(ref files.Ref, folder, title string, folderPage bool, done func(string, error)) {
-	req := map[string]any{"folder": strings.Trim(cleanPath(folder), "/"), "title": title, "folder_page": folderPage, "draft": string(ref)}
+	w.newPath(ref, folder, title, map[string]any{"folder_page": folderPage}, done)
+}
+
+// newPath asks for the path of a new page; req says of which kind.
+func (w *WikiFS) newPath(ref files.Ref, folder, title string, req map[string]any, done func(string, error)) {
+	req["folder"], req["title"], req["draft"] = strings.Trim(cleanPath(folder), "/"), title, string(ref)
 	ask(w, "page_path", nil, req, func(a struct {
 		Path string `json:"path"`
 	}, err error) {
@@ -227,7 +254,7 @@ func (w *WikiFS) Inbound(ref files.Ref, paths []string, done func([]InboundLink,
 	})
 }
 
-// PagesUnder lists every page beneath folder dir at ref, folder pages included. A
+// PagesUnder lists every page and data file beneath folder dir at ref, folder pages included. A
 // tree that is one language's need not have them all, so then the whole one is read.
 func (w *WikiFS) PagesUnder(ref files.Ref, dir string, done func([]string, error)) {
 	dir = cleanPath(dir)
@@ -240,6 +267,11 @@ func (w *WikiFS) PagesUnder(ref files.Ref, dir string, done func([]string, error
 		for _, pg := range t.pages {
 			if strings.HasPrefix(pg.Path, dirPrefix(dir)) {
 				out = append(out, pg.Path)
+			}
+		}
+		for _, p := range t.data {
+			if strings.HasPrefix(p, dirPrefix(dir)) {
+				out = append(out, p)
 			}
 		}
 		for d, l := range t.dirs {
@@ -271,27 +303,11 @@ func (w *WikiFS) PagesUnder(ref files.Ref, dir string, done func([]string, error
 // PageVersion reads one stored version of a page: the text an edit started
 // from, for a merge.
 func (v *View) PageVersion(p, version string, done func(string, error)) {
-	req := map[string]any{"path": strings.TrimPrefix(cleanPath(p), "/"), "draft": string(v.ref), "version": version}
+	req := map[string]any{"draft": string(v.ref), "version": version}
+	if !IsGuidePath(p) { // the handler takes a page's path only, and a version needs none
+		req["path"] = strings.TrimPrefix(cleanPath(p), "/")
+	}
 	ask(v.w, "page", nil, req, func(a pageAnswer, err error) { done(a.Source, err) })
-}
-
-// Revision is one entry of a page's history.
-type Revision struct {
-	Sha     string `json:"sha"`
-	Date    string `json:"date"`
-	Author  string `json:"author"` // "" from a plugin that does not say
-	Message string `json:"message"`
-	Diff    string `json:"diff"`
-}
-
-// History reads a page's log, newest first (wiki.history).
-func (w *WikiFS) History(ref files.Ref, p string, done func([]Revision, error)) {
-	req := map[string]any{"path": strings.TrimPrefix(cleanPath(p), "/"), "draft": string(ref)}
-	ask(w, "history", nil, req, func(a struct {
-		History []Revision `json:"history"`
-	}, err error) {
-		done(a.History, err)
-	})
 }
 
 // SignaturePage is one page of a draft that somebody has to sign. CanSign is

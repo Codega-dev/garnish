@@ -38,10 +38,26 @@ var (
 	_ files.Batcher = (*pageFS)(nil)
 )
 
+// listError is why the list of pages could not be read for view, for explorerFailed.
+type listError struct {
+	error
+	view *wikifs.View
+}
+
+func (e listError) Unwrap() error { return e.error }
+
 // ReadDir implements files.FS. The explorer lists the root as soon as it is wired;
 // until the page starts that waits.
 func (f *pageFS) ReadDir(p string, ref files.Ref, done func([]files.FileEntry, error)) {
-	list := func() { f.View.ReadDir(p, ref, done) }
+	list := func() {
+		f.View.ReadDir(p, ref, func(entries []files.FileEntry, err error) {
+			var folder *fs.PathError // of a list that did come
+			if err != nil && !errors.As(err, &folder) {
+				err = listError{err, f.View}
+			}
+			done(entries, err)
+		})
+	}
 	if !f.p.started {
 		f.p.unlisted = append(f.p.unlisted, list)
 		return
@@ -186,6 +202,8 @@ func plain(err error) string {
 		return "nobody is signed in"
 	case errors.Is(err, wikifs.ErrGuideRow):
 		return "a guide has sections, not folders, and they are in its own file"
+	case errors.Is(err, wikifs.ErrTooLarge):
+		return "it is too large"
 	case errors.Is(err, wikifs.ErrNoDraft):
 		return "published pages are changed in a draft"
 	case errors.Is(err, wikifs.ErrNotServed):
@@ -253,7 +271,7 @@ func (p *Page) changedNotice(file, start string, wasNew, gone bool) *notice {
 	n := &notice{severity: inputs.NoticeWarning}
 	reload := noticeAction{"Drop my text and show theirs", func() {
 		p.askFirst(question{title: "Drop your text?", body: "What you typed on “" + p.PageTitle(file) + "” and did not save is lost.",
-			ok: "Drop my text", onOK: func() { p.reopen(file) }})
+			draft: p.ref, ok: "Drop my text", onOK: func() { p.reopen(file) }})
 	}}
 	switch {
 	case gone:
@@ -271,6 +289,9 @@ func (p *Page) changedNotice(file, start string, wasNew, gone bool) *notice {
 	default:
 		n.text = start + "Somebody else changed this page after you opened it. Your text is still here."
 		n.actions = []noticeAction{{"Merge their changes", func() { p.merge(file) }}, reload}
+		if wikifs.IsDataFile(file) { // a merge would show both sides as suggestions, which its text cannot
+			n.actions[0] = noticeAction{"Save my text over theirs", func() { p.saveOver(file) }}
+		}
 	}
 	return n
 }

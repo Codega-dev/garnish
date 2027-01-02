@@ -3,6 +3,7 @@ package wikipage
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/mainwindow"
+	"github.com/ricochet2200/glimmer/popup"
 	"github.com/ricochet2200/glimmer/theme"
 	"github.com/ricochet2200/glimmer/themes"
 )
@@ -290,6 +292,19 @@ func (r *rig) clickAt(x, y int) {
 	r.frame()
 }
 
+// still waits until w has its place and keeps it for a few frames.
+func (r *rig) still(w core.Widget) {
+	r.Helper()
+	was, same := w.Bounds(), 0
+	r.until(w.ID()+" to stay where it is", func() bool {
+		b := w.Bounds()
+		if same++; b != was || b.W == 0 || b.H == 0 {
+			was, same = b, 0
+		}
+		return same >= 5
+	})
+}
+
 // row clicks the row of a tree that says label.
 func (r *rig) row(tree *inputs.Tree, label string) {
 	r.Helper()
@@ -337,6 +352,64 @@ func (r *rig) note(topic string) notify.Note {
 		}
 	}
 	return notify.Note{}
+}
+
+func (r *rig) key(k core.Key, mods ...core.Key) {
+	for _, m := range mods {
+		r.in.SetKey(m, true)
+	}
+	r.in.SetKey(k, true)
+	r.frame()
+	r.in.SetKey(k, false)
+	for _, m := range mods {
+		r.in.SetKey(m, false)
+	}
+	r.frame()
+}
+
+// keys types text as a keyboard does, into whatever has the focus.
+func (r *rig) keys(text string) {
+	for _, c := range text {
+		r.in.Type(string(c))
+		r.frame()
+	}
+}
+
+// dropped are the rows of the list that is open over the page, as it is drawn.
+func (r *rig) dropped() []string {
+	var out []string
+	var in func(core.Widget)
+	in = func(w core.Widget) {
+		if tree, ok := w.(*inputs.Tree); ok {
+			for _, n := range tree.VisibleNodes() {
+				out = append(out, n.Label)
+			}
+		}
+		for _, c := range w.Base().Children() {
+			in(c)
+		}
+	}
+	for _, w := range popup.Widgets() {
+		in(w)
+	}
+	return out
+}
+
+// pickOption picks the option called label of a box, with the pointer and keys.
+func (r *rig) pickOption(pick *inputs.ComboBox, label string) {
+	r.Helper()
+	r.still(pick)
+	b := pick.Bounds()
+	r.clickAt(b.X+b.W/2, b.Y+b.H/2)
+	at := slices.Index(r.dropped(), label)
+	if at < 0 {
+		r.Fatalf("%q is not among %q", label, r.dropped())
+	}
+	r.key(core.KeyHome)
+	for range at {
+		r.key(core.KeyArrowDown)
+	}
+	r.key(core.KeyEnter)
 }
 
 func (r *rig) isOpen(dialog string) bool { return r.p.dialog(dialog).IsOpen() }

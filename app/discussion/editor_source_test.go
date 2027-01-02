@@ -1,6 +1,7 @@
 package discussion
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ricochet2200/glimmer/core"
@@ -69,6 +70,41 @@ func TestEditorSource_SelectionCommentAnchorsToRange(t *testing.T) {
 	}
 	if core.FindByID(d, "doc-comments.composer-text").(*inputs.TextInput).Text() != "" {
 		t.Error("composer should clear after submit")
+	}
+}
+
+// Somebody picked after an "@" is in a comment and in a reply with their id, so that a
+// server can tell them. A name that is only typed is text.
+func TestEditorSource_MentionsCarryTheID(t *testing.T) {
+	ed, _, _ := editorFixture(t)
+	src, d := NewEditorSource(nil, ed), inputs.NewDiscussion("doc-comments")
+	src.Mentions = func(query string, deliver func([]inputs.MentionCandidate)) {
+		if query == "al" {
+			deliver([]inputs.MentionCandidate{{ID: "u-1", Name: "Alex Chen"}})
+		}
+	}
+	src.Bind(d)
+	pick := func() {
+		in := core.FindByID(d, "doc-comments.composer-text").(*inputs.TextInput)
+		in.SetText("Ask @al")
+		in.OnKeyDown(&core.KeyEvent{Key: core.KeyEnter})
+		if in.Text() != "Ask @Alex Chen " {
+			t.Fatalf("composer %q", in.Text())
+		}
+		core.FindByID(d, "doc-comments.composer-submit").(*inputs.Button).TriggerClick()
+	}
+	selectRange(ed, 6, 11)
+	pick()
+	if got := ed.Comments.Threads(); len(got) != 1 || got[0].Text != "Ask [@Alex Chen](user:u-1)" {
+		t.Fatalf("threads = %+v", got)
+	}
+	submit(t, d, "Not @Alex Chen")
+	var said []string
+	for _, th := range ed.Comments.Threads() {
+		said = append(said, th.Text)
+	}
+	if want := []string{"Ask [@Alex Chen](user:u-1)", "Not @Alex Chen"}; !slices.Equal(said, want) {
+		t.Errorf("said %q, want %q", said, want)
 	}
 }
 

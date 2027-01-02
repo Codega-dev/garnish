@@ -24,14 +24,30 @@ type Relay struct {
 	Exec     collab.Executor
 	Endpoint string
 	APIKey   string
+	// GroupID is the group events are published for and taken from, for a channel
+	// that omni declares scoped; "" for every other (ForGroup).
+	GroupID string
 }
+
+// ForGroup implements collab.GroupRelay.
+func (r *Relay) ForGroup(groupID string) collab.Relay {
+	in := *r
+	in.GroupID = groupID
+	return &in
+}
+
+const publishToMutation = `mutation($type: String!, $payload: JSON, $group: ID!) { publish(type: $type, payload: $payload, groupID: $group) }`
 
 // Publish implements collab.Relay.
 func (r *Relay) Publish(ctx context.Context, channel string, payload map[string]any) error {
-	_, err := r.Exec.Execute(ctx, publishMutation, map[string]any{
+	doc, vars := publishMutation, map[string]any{
 		"type":    channel,
 		"payload": payload,
-	})
+	}
+	if r.GroupID != "" {
+		doc, vars["group"] = publishToMutation, r.GroupID
+	}
+	_, err := r.Exec.Execute(ctx, doc, vars)
 	var refused *gql.GraphQLError
 	if errors.As(err, &refused) && gqlws.NotAuthorized(refused.Message) {
 		return fmt.Errorf("%w: %s", collab.ErrRefused, refused.Message)
@@ -43,7 +59,7 @@ func (r *Relay) Publish(ctx context.Context, channel string, payload map[string]
 // is JSON-quoted into the query text (paths carry slashes and may carry
 // quotes); actorUserID vouches authorship on receipt.
 func docEventsQuery(channel string) string {
-	return `subscription { events(types: [` + strconv.Quote(channel) + `]) { eventType resourceType payload actorUserID occurredAt } }`
+	return `subscription { events(types: [` + strconv.Quote(channel) + `]) { eventType resourceType groupID payload actorUserID occurredAt } }`
 }
 
 // Watch implements collab.Relay.
@@ -51,7 +67,7 @@ func (r *Relay) Watch(ctx context.Context, channel string, onEvent func(collab.E
 	err := gqlws.WatchChannel(ctx, gqlws.Endpoint(r.Endpoint), r.APIKey,
 		docEventsQuery(channel),
 		func(raw json.RawMessage) {
-			if ev, ok := decodeEvent(raw, channel); ok {
+			if ev, ok := decodeEvent(raw, channel, r.GroupID); ok {
 				onEvent(ev)
 			}
 		}, onConnect, onDisconnect)
@@ -65,8 +81,9 @@ func (r *Relay) Watch(ctx context.Context, channel string, onEvent func(collab.E
 // payload (`{"data":{"events":{eventType, resourceType, payload,
 // actorUserID, ...}}}`). It accepts the global `events` field and drops
 // anything addressed elsewhere: a shared socket must never leak another
-// channel's traffic into this session.
-func decodeEvent(raw json.RawMessage, channel string) (collab.Event, bool) {
+// channel's traffic into this session. Nor another group's: with
+// a group, only an event published for it is taken.
+func decodeEvent(raw json.RawMessage, channel, groupID string) (collab.Event, bool) {
 	var frame struct {
 		Data map[string]json.RawMessage `json:"data"`
 	}
@@ -80,6 +97,7 @@ func decodeEvent(raw json.RawMessage, channel string) (collab.Event, bool) {
 	var ev struct {
 		EventType   string          `json:"eventType"`
 		Resource    string          `json:"resourceType"`
+		GroupID     string          `json:"groupID"`
 		Payload     json.RawMessage `json:"payload"`
 		ActorUserID string          `json:"actorUserID"`
 	}
@@ -88,7 +106,7 @@ func decodeEvent(raw json.RawMessage, channel string) (collab.Event, bool) {
 	}
 	// The publish type is both eventType and resourceType on the wire;
 	// require both to match so a misrouted frame can't inject.
-	if ev.EventType != channel || ev.Resource != channel || len(ev.Payload) == 0 {
+	if ev.EventType != channel || ev.Resource != channel || groupID != "" && ev.GroupID != groupID || len(ev.Payload) == 0 {
 		return collab.Event{}, false
 	}
 	return collab.Event{Channel: channel, Payload: ev.Payload, Actor: ev.ActorUserID}, true

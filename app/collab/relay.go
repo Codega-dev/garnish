@@ -40,5 +40,14 @@ type Relay interface {
 	Watch(ctx context.Context, channel string, onEvent func(Event), onConnect func(), onDisconnect func()) error
 }
 
+// GroupRelay is a Relay that can keep a channel within one group of the server
+// (omni's scoped channels).
+type GroupRelay interface {
+	Relay
+	// ForGroup is the relay that publishes for the group and delivers only what was
+	// published for it.
+	ForGroup(groupID string) Relay
+}
+
 // ErrRefused marks what the server does not allow this person on a channel.
 var ErrRefused = errors.New("collab: the server does not allow this channel")

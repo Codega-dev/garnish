@@ -1515,6 +1515,8 @@ func resolveThemeStylePtr(v *theme.Theme, segs []stylePathSegment) (**render.Sty
 			return nil, false
 		}
 		return resolveClockStylesStylePtr(&v.Clock, segs[1:])
+	case "Slides":
+		return nil, false
 	case "PrimaryStates":
 		return nil, false
 	case "WidgetSet":

@@ -504,6 +504,17 @@ func (p *Page) ReviewStatus() ReviewStatus {
 	return out
 }
 
+// UnsentComments are the open documents beside which a comment or a reply is being written
+// and not sent, for a host that is about to close them.
+func (p *Page) UnsentComments() (paths []string) {
+	for _, path := range p.OpenPaths() {
+		if src := p.CommentSource(path); src != nil && src.Unsent() {
+			paths = append(paths, path)
+		}
+	}
+	return paths
+}
+
 // DropReviews gives up what is not stored, for a person who chose to leave it.
 func (p *Page) DropReviews() {
 	for _, r := range p.unstored() {
@@ -605,6 +616,9 @@ func (p *Page) readBoth(file string, done func(data []byte, err error, store Rev
 // reloadWith puts text in ed, and beside it st, the review that belongs to it,
 // with what was done here and is not stored yet.
 func (p *Page) reloadWith(path string, ed *editors.Editor, text string, st *ReviewState) {
+	if v := p.paneOf(path); v != nil {
+		v.documentChanged() // Editor.Reload tells nobody
+	}
 	r := p.reviews[path]
 	if r == nil || r.ed != ed {
 		ed.Reload(text)

@@ -18,6 +18,8 @@ import (
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/overlay"
+	"github.com/ricochet2200/glimmer/render"
 )
 
 // Findings of the server appear as you type, with a fix that works, and an
@@ -294,6 +296,109 @@ func TestNewPages(t *testing.T) {
 	r.showing("/guides/how-to/_index.md")
 }
 
+// Somebody can name the file themselves, and with it folders, each of which gets a page in
+// the same save.
+func TestNewPageWithAFileName(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.page("/guides/setup.md")
+	create := func(title, name string) {
+		r.menu("New page…")
+		if got := r.p.input("wiki-new-file").Text(); got != "" {
+			t.Errorf("the dialog opens with the name %q", got)
+		}
+		r.p.input("wiki-new-title").SetText(title)
+		r.p.input("wiki-new-file").SetText(name)
+		r.press("wiki-new-ok")
+	}
+	create("Bowline and other knots", "knots.md")
+	r.showing("/guides/knots.md")
+	if src, _ := r.srv.Page("d1", "guides/knots.md"); src != "---\ntitle: Bowline and other knots\n---\n\n" {
+		t.Errorf("created %q", src)
+	}
+	saves := len(r.srv.Requests("save_many"))
+	create("Splices", "rope-work/old/splices")
+	r.showing("/guides/rope-work/old/splices.md")
+	for file, title := range map[string]string{"guides/rope-work/_index.md": "Rope work", "guides/rope-work/old/_index.md": "Old"} {
+		if src, _ := r.srv.Page("d1", file); src != "---\ntitle: "+title+"\n---\n\n" {
+			t.Errorf("%s is %q", file, src)
+		}
+	}
+	if n := len(r.srv.Requests("save_many")) - saves; n != 1 {
+		t.Errorf("%d saves", n)
+	}
+	r.page("/guides/setup.md")
+	for name, want := range map[string]string{"../x": "no name for a page", "SETUP": "a page at this address"} {
+		create("Other", name)
+		r.until("the reason for "+name, func() bool { return strings.Contains(r.text("wiki-new-error"), want) })
+		r.press("wiki-new-cancel")
+	}
+	if n := len(r.srv.Requests("save_many")) - saves; n != 1 {
+		t.Error("a refused name was saved")
+	}
+}
+
+func TestNewFile(t *testing.T) {
+	var pages []wikifs.Page
+	for _, file := range []string{"/_index.md", "/guides/setup.md", "/guides/talk.ss", "/guides/yard/_index.md", "/guides/loft/sails.md"} {
+		pages = append(pages, wikifs.Page{Path: file, Slug: wikifs.Slug(file)})
+	}
+	for _, c := range []struct {
+		folder, name string
+		asFolder     bool
+		deck         bool
+		want         string // a path, or a part of the reason
+	}{
+		{folder: "/guides", name: "knots", want: "/guides/knots.md"},
+		{folder: "/guides", name: "Knots.MD", want: "/guides/Knots.md"},
+		{folder: "/guides", name: "knots.ss", want: "/guides/knots.md"},
+		{folder: "/guides", name: "knots.md", deck: true, want: "/guides/knots.ss"},
+		{folder: "/guides", name: "v1.2 – été", want: "/guides/v1.2 – été.md"},
+		{folder: "/guides", name: "knots", asFolder: true, want: "/guides/knots/_index.md"},
+		{folder: "/guides", name: "knots/_index", asFolder: true, want: "/guides/knots/_index.md"},
+		{folder: "/", name: "GUIDES/Yard/crane", want: "/guides/yard/crane.md"},
+		{folder: "/guides", name: "loft", asFolder: true, want: "/guides/loft/_index.md"},
+		{folder: "/guides", name: "Loft", want: "there is a folder of this name"},
+		{folder: "/guides", name: "yard", want: "a page at this address"},
+		{folder: "/guides", name: "yard", asFolder: true, want: "a page at this address"},
+		{folder: "/guides", name: "yard/index", want: "a page at this address"},
+		{folder: "/guides", name: "Setup", want: "a page at this address"},
+		{folder: "/guides", name: "setup", asFolder: true, want: "a page at this address"},
+		{folder: "/guides", name: "talk", want: "a page at this address"},
+		{folder: "/", name: "Static/x", want: "is not for pages"},
+		{folder: "/", name: "static", want: "/static.md"},
+		{folder: "/guides", name: "static/x", want: "/guides/static/x.md"},
+	} {
+		got, err := newFile(c.folder, c.name, c.asFolder, c.deck, pages)
+		if err != nil {
+			got = err.Error()
+		}
+		if got != c.want && (err == nil || !strings.Contains(got, c.want)) {
+			t.Errorf("%q in %s: %s, want %s", c.name, c.folder, got, c.want)
+		}
+	}
+	for _, name := range []string{".md", "../x", "a/../b", "..", ".x", "a//b", "/a", "a/", `a\b`, "C:x", "a?", "a#b", "50%", "con", "aux.txt", "x.", " a/b", "setup.md/x", "a/TALK.SS/x", "a\x00", "a\nb", strings.Repeat("a", 300)} {
+		if got, err := newFile("/guides", name, false, false, pages); err == nil {
+			t.Errorf("%q makes %q", name, got)
+		}
+	}
+}
+
+func TestNewFolders(t *testing.T) {
+	pages := []wikifs.Page{{Path: "/en/_index.md", Slug: "en/_index"}, {Path: "/en/yard/crane.md", Slug: "en/yard/crane"}}
+	for file, want := range map[string]string{
+		"/en/a.md": "", "/en/yard/b.md": "", "/en/yard/x/y/z.md": "/en/yard/x/y /en/yard/x",
+		"/en/yard/x/_index.md": "", "/en/yard/crane/hook.md": "", "/en/yard/x/y/_index.md": "/en/yard/x",
+	} {
+		if got := strings.Join(newFolders("/en", file, pages), " "); got != want {
+			t.Errorf("%s: %q, want %q", file, got, want)
+		}
+	}
+	if got := newFolders("/", "/p/q.md", nil); !slices.Equal(got, []string{"/p"}) {
+		t.Errorf("without languages: %q", got)
+	}
+}
+
 func TestYAMLText(t *testing.T) {
 	for in, want := range map[string]string{
 		"Setup guide": "Setup guide", "Größe (neu)": "Größe (neu)", "1.10": `"1.10"`, "yes": `"yes"`, "a: b": `"a: b"`,
@@ -351,6 +456,157 @@ func TestDeleteTakesTheLinksOut(t *testing.T) {
 	if tools != doc("Tools", "See the setup guide and again here.") {
 		t.Errorf("tools.md = %q", tools)
 	}
+}
+
+// The place of a page that was open when it was deleted has it back, and so does its
+// address later on. One that was never published is just gone.
+func TestADeletedPageCanBeRestored(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.page("/about.md")
+	text, _ := r.srv.Page("", "about.md") // as it is published
+	_ = r.p.deleteEntries([]files.FileEntry{entry("/about.md", "About us", false)})
+	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
+	r.press("wiki-ask-ok")
+	deleted := func() bool {
+		return strings.HasSuffix(r.notice(), " is deleted in this draft. Readers have it until the draft is published.")
+	}
+	r.until("the offer where the page was", deleted)
+	r.page("/guides/tools.md")
+	r.p.OpenHref("/about/")
+	r.until("the offer at its address", deleted)
+	r.action("Restore")
+	r.until("the page", func() bool { return r.p.active == "/about.md" && r.ed() != nil && r.notice() == "" })
+	if got, _ := r.srv.Page("d1", "about.md"); got != text || r.ed().Source() != strings.TrimSuffix(text, "\n") {
+		t.Errorf("came back as %q", got)
+	}
+
+	// Somebody else can be faster.
+	_ = r.p.deleteEntries([]files.FileEntry{entry("/about.md", "About us", false)})
+	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") || deleted() })
+	if r.isOpen("wiki-ask-dialog") {
+		r.press("wiki-ask-ok")
+	}
+	r.until("the offer again", deleted)
+	n := len(r.srv.Requests("draft.revert"))
+	r.srv.Put("d1", "about.md", text)
+	r.until("it in the list", func() bool {
+		return slices.ContainsFunc(r.p.pages(), func(pg wikifs.Page) bool { return pg.Path == "/about.md" })
+	})
+	r.action("Restore")
+	r.showing("/about.md")
+	if got := len(r.srv.Requests("draft.revert")); got != n {
+		t.Error("it was restored twice")
+	}
+
+	_ = r.p.renameEntry(entry("/about.md", "About us", false), "us")
+	r.until("the new name or a question", func() bool { return r.isOpen("wiki-ask-dialog") || r.has("d1", "us.md") })
+	if r.isOpen("wiki-ask-dialog") {
+		r.press("wiki-ask-ok")
+	}
+	r.showing("/us.md")
+	r.page("/guides/tools.md")
+	r.p.OpenHref("/about/")
+	r.until("where it moved", func() bool { return strings.HasPrefix(r.notice(), "“About us” has moved in this draft.") })
+	r.action("Open it")
+	r.showing("/us.md")
+
+	r.srv.Put("d1", "new.md", doc("New", "x"))
+	r.page("/new.md")
+	_ = r.p.deleteEntries([]files.FileEntry{entry("/new.md", "New", false)})
+	r.until("it to go", func() bool { return !r.has("d1", "new.md") && r.p.active != "/new.md" })
+	r.quiet(100 * time.Millisecond)
+	if r.notice() != "" {
+		t.Errorf("says %q", r.notice())
+	}
+}
+
+// The question before a delete says that it cannot be undone only where that is so.
+func TestTheQuestionBeforeADelete(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Put("d1", "new.md", doc("New", "x")) }})
+	r.draft("d1")
+	r.page("/guides/setup.md")
+	fe := r.p.docs.Explorer()
+	about, added, folder := entry("/about.md", "About us", false), entry("/new.md", "New", false), entry("/guides", "Guides", true)
+	asks := func(rows ...files.FileEntry) string {
+		return strings.Join(append([]string{fe.DeleteQuestion(rows)}, fe.DeleteWarnings(rows)...), " ")
+	}
+	const can = "? Only what is published can be restored."
+	for _, c := range []struct {
+		name string
+		rows []files.FileEntry
+		want string
+	}{
+		{"a published page", []files.FileEntry{about}, "Delete 1 item" + can},
+		{"a page of the draft", []files.FileEntry{added}, ""},
+		{"both", []files.FileEntry{about, added}, "Delete 2 items" + can},
+		{"a folder", []files.FileEntry{folder}, "Delete 1 item" + can},
+		{"a file that is no page", []files.FileEntry{entry("/prices.csv", "prices.csv", false)}, "Delete 1 item" + can},
+	} {
+		if got := asks(c.rows...); got != c.want {
+			t.Errorf("%s: asks %q, want %q", c.name, got, c.want)
+		}
+	}
+
+	// A page that moved has its published text back at its old address.
+	_ = r.p.renameEntry(entry("/guides/tools.md", "Tools", false), "kit")
+	r.until("the move", func() bool { rows := r.rowsOf("Tools"); return len(rows) == 1 && rows[0].Path == "/guides/kit.md" })
+	if got := asks(r.rowsOf("Tools")...); got != "Delete 1 item"+can {
+		t.Errorf("of a page that moved it asks %q", got)
+	}
+
+	r.p.wiki.SetLanguage("de") // the lists are out of date from now on
+	if got := asks(added); got != "Delete 1 item"+can {
+		t.Errorf("not knowing what is published it asks %q", got)
+	}
+}
+
+// The whole question is read on the narrowest phone.
+func TestTheQuestionBeforeADelete_OnAPhone(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.w, r.h = 320, 640
+	r.until("the narrow bar", func() bool { return r.visible("wiki-show-pages") })
+	r.press("wiki-show-pages")
+	fe := r.p.docs.Explorer()
+	r.until("the pages", func() bool { return len(r.rowsOf("About us")) == 1 })
+	r.p.focus(fe)
+	for _, n := range fe.VisibleNodes() {
+		if n.Label == "About us" {
+			fe.Tree.Select(n)
+		}
+	}
+	r.key(core.KeyDelete)
+	r.frame()
+	for _, part := range []string{"Head", "Warn0"} {
+		var l *inputs.Label
+		for _, w := range overlay.Widgets() {
+			if at, ok := core.FindByID(w, fe.ID()+".delete"+part).(*inputs.Label); ok {
+				l = at
+			}
+		}
+		if l == nil {
+			t.Fatalf("there is no %s", part)
+		}
+		if need := l.Measure(render.Constraints{MaxW: 2000, MaxH: 100}).W; l.Bounds().W < need || l.Bounds().Right() > r.w {
+			t.Errorf("%q is at %v and needs %d points", l.Text, l.Bounds(), need)
+		}
+	}
+}
+
+// In a wiki with languages a link names a page without the language's folder, and finds the
+// one that the draft deletes too.
+func TestADeletedPageOfALanguage(t *testing.T) {
+	pages := map[string]string{"en/_index.md": doc("Home", "x"), "en/a.md": doc("A", "x"), "en/b.md": doc("B", "x"), "de/_index.md": doc("Start", "x")}
+	r := open(t, setup{pages: pages, srv: func(s *wikifake.Server) { s.Languages = []string{"en", "de"} }})
+	r.draft("d1")
+	r.page("/en/a.md")
+	_ = r.p.deleteEntries([]files.FileEntry{entry("/en/b.md", "B", false)})
+	r.until("it to go", func() bool { return !r.has("d1", "en/b.md") })
+	r.p.followLink("/en/a.md", core.ClassifyLink("/b/"))
+	r.until("the offer", func() bool { return strings.HasPrefix(r.notice(), "“B” is deleted in this draft.") })
+	r.action("Restore")
+	r.showing("/en/b.md")
 }
 
 func TestMovesThatCannotBe(t *testing.T) {

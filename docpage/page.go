@@ -31,6 +31,7 @@ import (
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/slidescript"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -279,6 +280,9 @@ func (p *Page) Wire(notifyFn notify.Func) {
 	// backends (the live B2 store and the test-injected local FS alike).
 	if p.alert != nil {
 		fe.SubscribeError(func(err error) {
+			if p.Options.OnExplorerError != nil && p.Options.OnExplorerError(err) {
+				return
+			}
 			p.alert.ShowError(err.Error())
 			p.Repaint()
 		})
@@ -429,6 +433,7 @@ func (p *Page) openWith(e files.FileEntry, opened func(error)) {
 		p.FileRead(e.Path, data)
 		p.tabsMoving = false
 		p.guardUndo(ed)
+		p.commentByKey(ed)
 		p.signEdits(ed)
 		// The review first: peers who go live hold the same tree.
 		p.openReview(e.Path, ed, store, st, reviewErr)
@@ -503,6 +508,14 @@ func (p *Page) Header() *inputs.Container {
 	return c
 }
 
+// ExplorerHeader is Header's twin above the list of files, below its title.
+func (p *Page) ExplorerHeader() *inputs.Container {
+	c, _ := core.FindByID(p, "files-explorer-header").(*inputs.Container)
+	return c
+}
+
+func (p *Page) newSlides() { p.Options.OnNewSlides() }
+
 // explorerRoots returns the page's top-level folders: the storage root, plus
 // whatever Options.ExtraRoots adds. It uses the FileExplorer's multi-root
 // support rather than a per-explorer overlay, so there is one file-explorer
@@ -545,8 +558,11 @@ func (p *Page) openEditorForPath(path, src string) (core.Widget, *editors.Editor
 		ed := pane.Editor()
 		ed.Path = path
 		WireImagePaste(ed)
+		if open := p.Options.OnLink; open != nil {
+			pane.onLink = func(t core.LinkTarget) { open(path, t) }
+		}
 		if p.Options.ConfigureMarkdown != nil {
-			p.Options.ConfigureMarkdown(MarkdownSetup{Path: path, Flavor: &fl, Editor: ed, Meta: pane.Meta()})
+			p.Options.ConfigureMarkdown(MarkdownSetup{Path: path, Flavor: &fl, Editor: ed, Meta: pane.Meta(), Toolbar: pane.Toolbar()})
 		}
 		if ed.Variant() == theme.EditorPage {
 			pane.fillWithPage()
@@ -560,9 +576,12 @@ func (p *Page) openEditorForPath(path, src string) (core.Widget, *editors.Editor
 		// table) rides above markdown tabs, same as the old standalone
 		// editor showed. The comment margin rides beside it.
 		p.Adopt(path, ed, pane.Toolbar())
+		pane.offerSource(true)
 		prefetch(ed, src)
 		p.bindComments(pane.Comments(), ed)
 		return pane, ed
+	case slidescript.Extension:
+		return p.openSlides(id, path, src)
 	case ".rtxt":
 		pane := NewEditorTabPane(id)
 		ed := pane.Editor()
@@ -820,6 +839,7 @@ func (p *Page) bindComments(d *inputs.Discussion, ed *editors.Editor) {
 	src := discussion.NewEditorSource(nil, ed)
 	src.SetAuthor(p.commentAuthor())
 	src.NameOf = p.Options.AuthorName
+	src.Mentions = p.Options.Mentions
 	src.OnRefused = func(why string) { p.notify.Warning(refusedTopic+ed.Path, why) }
 	src.Bind(d)
 	if p.commentSrcs == nil {
@@ -927,7 +947,7 @@ func (p *Page) closeEditorTab(idx int) {
 	}
 	for path, i := range p.openEditors {
 		if i == idx {
-			if ed, ok := p.editorByPath[path]; ok && ed != nil && ed.IsDirty() {
+			if ed := p.editorByPath[path]; p.unsaved(path) {
 				p.confirmCloseEditorTab(idx, path, ed)
 				return
 			}
@@ -986,6 +1006,12 @@ func (p *Page) editorCloseDiscard() {
 func (p *Page) editorCloseSave() {
 	path, ed := p.closeTabPath, p.closeTabEd
 	if ed == nil {
+		return
+	}
+	if !p.takeSource(path) {
+		if body, ok := core.FindByID(p, "editor-close-confirm-body").(*inputs.Label); ok {
+			body.SetText(p.paneOf(path).source.why)
+		}
 		return
 	}
 	if ed.OnSave != nil {
@@ -1070,12 +1096,16 @@ func (p *Page) removeEditorTabByPath(path string) {
 	p.removeEditorTab(idx)
 }
 
-// ScrollTo brings the heading that fragment names to the top of the document
-// open on path. Asked for as a document opens, it holds until the document's
-// images are in, which move the text.
+// ScrollTo brings the heading that fragment names, or the slide of a deck
+// ("slide-2"), to the top of the document open on path. Asked for as a document
+// opens, it holds until the document's images are in, which move the text.
 func (p *Page) ScrollTo(path, fragment string) {
 	ed := p.editorByPath[path]
 	if ed == nil || fragment == "" {
+		return
+	}
+	if v := p.slidesPane(path); v != nil {
+		v.scrollTo(fragment)
 		return
 	}
 	if p.images[path] != nil && p.images[path].waiting {
@@ -1089,7 +1119,7 @@ func (p *Page) ClosePath(path string) { p.removeEditorTabByPath(path) }
 
 // SavePath saves the tab open on path, as its toolbar's Save button does.
 func (p *Page) SavePath(path string) {
-	if ed := p.editorByPath[path]; ed != nil && ed.OnSave != nil {
+	if ed := p.editorByPath[path]; ed != nil && ed.OnSave != nil && p.takeSource(path) {
 		ed.OnSave(ed.Path, ed.Source())
 	}
 }
@@ -1100,7 +1130,7 @@ func (p *Page) SavePath(path string) {
 // that was read.
 func (p *Page) Reload(path string) {
 	ed := p.editorByPath[path]
-	if ed == nil || ed.IsDirty() {
+	if ed == nil || p.unsaved(path) {
 		return
 	}
 	if _, binary := ed.Flavor.(*docx.DocxFlavor); binary {
@@ -1108,7 +1138,7 @@ func (p *Page) Reload(path string) {
 	}
 	backend := p.backend
 	p.readBoth(path, func(data []byte, err error, store ReviewStore, st ReviewState, reviewErr error) {
-		if err != nil || p.backend != backend || p.editorByPath[path] != ed || ed.IsDirty() {
+		if err != nil || p.backend != backend || p.editorByPath[path] != ed || p.unsaved(path) {
 			return
 		}
 		same := p.HoldsFile(path, data)
@@ -1160,12 +1190,16 @@ func (p *Page) persistEditor(path, src string) {
 		p.notify.Warning(saveTopic+path, "Editing is off, so "+path+" was not saved")
 		return
 	}
+	ed := p.editorByPath[path]
+	if ed != nil && p.Options.BeforeSave != nil && src == ed.Source() {
+		p.Options.BeforeSave(path, ed)
+		src = ed.Source()
+	}
 	data, err := p.fileBytes(path, src)
 	if err != nil {
 		p.saveFailed(path, err)
 		return
 	}
-	ed := p.editorByPath[path]
 	var sent editors.SavePoint
 	if ed != nil {
 		sent = ed.SavePoint()
@@ -1326,8 +1360,12 @@ func (p *Page) SaveAll() (succeeded, failed int) {
 	if b, ok := p.fs.(files.Batcher); ok && !p.readOnly {
 		return p.saveAllBatch(b)
 	}
-	for _, ed := range p.editorByPath {
-		if !ed.IsDirty() || ed.OnSave == nil {
+	for path, ed := range p.editorByPath {
+		if !p.unsaved(path) || ed.OnSave == nil {
+			continue
+		}
+		if !p.takeSource(path) {
+			failed++
 			continue
 		}
 		out := p.saving
@@ -1359,7 +1397,14 @@ func (p *Page) saveAllBatch(b files.Batcher) (succeeded, failed int) {
 		if ed.OnSave == nil {
 			continue
 		}
+		if !p.takeSource(path) {
+			failed++
+			continue
+		}
 		dirty = append(dirty, ed)
+		if p.Options.BeforeSave != nil {
+			p.Options.BeforeSave(path, ed)
+		}
 		at := ed.SavePoint()
 		data, err := p.fileBytes(path, at.Source)
 		if err != nil {

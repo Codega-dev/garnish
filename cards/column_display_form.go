@@ -994,6 +994,7 @@ func (f *ColumnDisplayForm) setCellTemplate(widgets []string, widget string, pro
 	f.cellFields = append([]string(nil), fields...)
 	f.cellProps = copyCellProps(props)
 	if f.cellWidget != nil {
+		f.cellWidget.Selected = -1 // else losing the last column's pick reads as a pick, which drops props
 		f.cellWidget.SetOptions(f.cellWidgets)
 		f.cellWidget.Selected = indexOfString(f.cellWidgets, widget)
 	}

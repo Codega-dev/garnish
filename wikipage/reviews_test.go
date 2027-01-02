@@ -9,6 +9,7 @@ import (
 
 	"example.com/garnish/app/collab"
 	"example.com/garnish/app/discussion"
+	"example.com/garnish/app/wikifs"
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
@@ -136,6 +137,34 @@ func suggestedOn(ed *editors.Editor) string {
 		out = append(out, s.By+" +"+s.Insert+" -"+s.Delete)
 	}
 	return strings.Join(out, "; ")
+}
+
+// The comments of a page offer the wiki's people for an "@", as those of a draft do.
+func TestACommentOnThePageMentionsSomebody(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.People = []map[string]string{{"id": "u2", "name": "Ann Lee"}, {"id": "u3", "name": "Anton Berg"}}
+	}})
+	r.draft("d1")
+	r.page("/guides/setup.md")
+	in := margin(r.p, "composer-text").(*inputs.TextInput)
+	r.ed().Selection = over(t, r.ed(), "this")
+	write(r.p, "First.") // which opens the margin
+	r.quiet(100 * time.Millisecond)
+	r.ed().Selection = over(t, r.ed(), "this")
+	r.tap(in.ID())
+	r.keys("@an")
+	r.until("both people", func() bool { return len(r.dropped()) == 2 })
+	r.keys("n")
+	r.until("only Ann", func() bool { who := r.dropped(); return len(who) == 1 && who[0] == "Ann Lee" })
+	r.key(core.KeyEnter)
+	r.keys("is it?")
+	if in.Text() != "@Ann Lee is it?" {
+		t.Fatalf("the composer has %q", in.Text())
+	}
+	margin(r.p, "composer-submit").(*inputs.Button).TriggerClick()
+	if got := said(r.ed()); !strings.Contains(got, ":[@Ann Lee](user:u2) is it?") {
+		t.Errorf("comments %q", got)
+	}
 }
 
 // Two people on one page without co-editing: a comment, an answer and a
@@ -437,8 +466,7 @@ func TestUnresolvedPublishLeadsToTheSuggestion(t *testing.T) {
 	r := open(t, setup{srv: suggestOnAbout})
 	r.draft("d1")
 	r.page("/guides/setup.md")
-	r.p.publish()
-	r.press("wiki-ask-ok")
+	r.p.sendPublish("d1", wikifs.PublishOptions{}) // suggested after the dialog looked
 	r.showing("/about.md")
 	r.until("the notice", func() bool { return r.notice() != "" })
 	contains(t, "notice", r.notice(), "suggested edits")
@@ -466,6 +494,33 @@ func TestLeavingWithUnstoredComments(t *testing.T) {
 	if got := r.srv.Review("d1", "about.md"); len(got.Comments) != 1 {
 		t.Errorf("stored %+v", got)
 	}
+}
+
+// A comment that is still being written is not lost without a question either, in a draft that
+// is gone as in any other.
+func TestLeavingAHalfWrittenComment(t *testing.T) {
+	r := open(t, setup{srv: twoDrafts})
+	r.draft("d1")
+	r.page("/about.md")
+	box := func() *inputs.TextInput { return margin(r.p, "composer-text").(*inputs.TextInput) }
+	box().SetText("Half a")
+	r.p.OpenDraft("d2")
+	if !r.isOpen("wiki-ask-dialog") || r.p.ref != "d1" {
+		t.Fatalf("asked %v, in draft %q", r.isOpen("wiki-ask-dialog"), r.p.ref)
+	}
+	contains(t, "question", r.text("wiki-ask-body"), "About us")
+	r.press("wiki-ask-cancel")
+	if r.p.ref != "d1" || box().Text() != "Half a" {
+		t.Errorf("stayed in %q with %q", r.p.ref, box().Text())
+	}
+	r.p.afterSaving(func() {}, nil) // nothing closes
+	if r.isOpen("wiki-ask-dialog") {
+		t.Error("asked though the page stays")
+	}
+	r.loses("d1")
+	r.action("Go to the published pages")
+	r.press("wiki-ask-ok")
+	r.until("the published pages", func() bool { return r.p.ref == "" && r.p.active != "" })
 }
 
 // The subscription is refused, or stays silent: the page says that it does not

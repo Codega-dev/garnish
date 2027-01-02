@@ -4,12 +4,11 @@ import (
 	"strings"
 
 	"github.com/ricochet2200/glimmer/core"
-	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// This file is wikipage's own version of the plugin's history and signatures screens,
-// for a host that cannot draw the plugin's. They have the ids, columns and commands of
+// This file is wikipage's own version of the plugin's signatures screen,
+// for a host that cannot draw the plugin's. It has the ids, columns and commands of
 // omni's plugins/wiki/pages, so the page treats both alike. The drafts screen's is part
 // of DraftRow.
 
@@ -38,29 +37,6 @@ func setText(w core.Widget, id, s, none string) {
 	if l, ok := core.FindByID(w, id).(*inputs.Label); ok {
 		l.SetText(s)
 		l.SetVisible(s != "")
-	}
-}
-
-// HistoryDetail shows one saved version: its message and what it changed.
-type HistoryDetail struct{ detail }
-
-func newHistoryDetail(commands map[string]func()) ServedView {
-	d := &HistoryDetail{detail{core.NewBaseWidget("wiki-history-detail"), commands}}
-	d.SetSelf(d)
-	d.Build()
-	return d
-}
-
-// SetRow implements ServedView with one entry of wiki.history.
-func (d *HistoryDetail) SetRow(row map[string]any) {
-	setText(d, "wiki-history-message", text(row, "message"), "")
-	if ed, ok := core.FindByID(d, "wiki-history-diff").(*editors.Editor); ok {
-		ed.SetFlavor(editors.PlainTextFlavor{})
-		s := text(row, "diff")
-		if s == "" {
-			s = "This version changed nothing on this page."
-		}
-		ed.Reload(s)
 	}
 }
 

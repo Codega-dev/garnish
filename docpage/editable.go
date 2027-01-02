@@ -6,6 +6,7 @@ import (
 	"example.com/garnish/app/discussion"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
+	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -69,6 +70,9 @@ func (p *Page) applyEditable(path string) {
 	if ed == nil {
 		return
 	}
+	if v := p.paneOf(path); v != nil && !on {
+		v.ShowSource(false) // the button for it goes, and what is typed there is kept
+	}
 	ed.SetEditable(on)
 	if !on {
 		ed.SetSuggesting(false)
@@ -82,6 +86,9 @@ func (p *Page) applyEditable(path string) {
 		Toolbar() *editors.EditorToolbar
 	}); ok {
 		v.Toolbar().SetVisible(on)
+	}
+	if v, ok := view.(*SlidesTabPane); ok {
+		v.setEditing(on)
 	}
 	if v, ok := view.(*ProseTabPane); ok {
 		for _, part := range []string{"-bar", "-bar-rule"} {
@@ -116,6 +123,40 @@ func (p *Page) AuthorChanged() {
 func (p *Page) signEdits(ed *editors.Editor) {
 	if p.Options.Author != nil && p.Options.Author() != "" {
 		ed.Author = p.Options.Author()
+	}
+}
+
+// StartComment shows the comments of the tab in front and puts the cursor where one is
+// written; it will be about what is selected in the document. It reports false where
+// the person may not comment.
+func (p *Page) StartComment() bool {
+	v := p.paneInFront()
+	if v == nil || p.role() < discussion.RoleComment || p.commentSrcs[v.Comments().ID()] == nil || v.ShowsSource() {
+		return false
+	}
+	v.open = true
+	p.Show(PartComments)
+	p.syncMargin()
+	field := core.FindByID(v, v.Comments().ID()+".composer-text")
+	if field == nil {
+		return false
+	}
+	dispatch.SetFocus(field)
+	p.Repaint()
+	return true
+}
+
+// commentByKey has the editor begin a comment on the selected words with Ctrl+Alt+M (⌘⌥M), read-only or not.
+func (p *Page) commentByKey(ed *editors.Editor) {
+	prev := ed.OnKeyDown
+	ed.OnKeyDown = func(ev *core.KeyEvent) {
+		if ev.Key == core.KeyM && ev.Modifiers.Primary() && ev.Modifiers&core.ModAlt != 0 && p.StartComment() {
+			ev.Handled = true
+			return
+		}
+		if prev != nil {
+			prev(ev)
+		}
 	}
 }
 
@@ -293,6 +334,9 @@ func (p *Page) applyExplorerEditable() {
 		if b := core.FindByID(p, id); b != nil {
 			b.Base().SetVisible(hook != nil)
 		}
+	}
+	if b := core.FindByID(p, "files-explorer-new-slides"); b != nil {
+		b.Base().SetVisible(p.Options.OnNewSlides != nil && !p.readOnly)
 	}
 	fe.Repaint()
 }

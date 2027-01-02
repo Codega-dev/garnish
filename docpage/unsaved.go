@@ -20,20 +20,34 @@ func (p *Page) HasUnsavedChanges() bool {
 	if len(p.unstored()) > 0 {
 		return true
 	}
-	for _, ed := range p.editorByPath {
-		if ed != nil && ed.IsDirty() {
+	for path := range p.editorByPath {
+		if p.unsaved(path) {
 			return true
 		}
 	}
 	return false
 }
 
+// unsaved reports whether the document open on path has edits that are not saved. What is
+// typed in its source view and not in the document yet is one.
+func (p *Page) unsaved(path string) bool {
+	ed, v := p.editorByPath[path], p.paneOf(path)
+	return ed != nil && (ed.IsDirty() || v != nil && v.sourceWaiting())
+}
+
+// takeSource puts what is typed in the source view of path into the document, before that
+// is saved. It reports false when that cannot be: the view says why.
+func (p *Page) takeSource(path string) bool {
+	v := p.paneOf(path)
+	return v == nil || v.commitSource()
+}
+
 // DirtyEditorPaths returns the paths of every open editor whose text has unsaved edits, in
 // pathname order for a stable prompt. Empty when everything is saved.
 func (p *Page) DirtyEditorPaths() []string {
 	var out []string
-	for path, ed := range p.editorByPath {
-		if ed != nil && ed.IsDirty() {
+	for path := range p.editorByPath {
+		if p.unsaved(path) {
 			out = append(out, path)
 		}
 	}
@@ -53,8 +67,15 @@ type UnsavedText struct {
 func (p *Page) UnsavedTexts() []UnsavedText {
 	var out []UnsavedText
 	for _, file := range p.DirtyEditorPaths() {
-		if ed := p.editorByPath[file]; ed.Source() != ed.SavedSource() {
-			out = append(out, UnsavedText{file, ed.SavedSource(), ed.Source()})
+		ed := p.editorByPath[file]
+		var mine string
+		if p.takeSource(file) {
+			mine = ed.Source()
+		} else {
+			mine = p.paneOf(file).SourceEditor().Source()
+		}
+		if mine != ed.SavedSource() {
+			out = append(out, UnsavedText{file, ed.SavedSource(), mine})
 		}
 	}
 	return out

@@ -64,6 +64,8 @@ func (s *Server) useLink(w http.ResponseWriter, r *http.Request) {
 		b := s.Images[id]
 		if id == pdfID {
 			b = s.PDFBytes
+		} else if draft, p, ok := strings.Cut(id, dataID); ok {
+			b = []byte(s.Pages[draft][p])
 		}
 		_, _ = w.Write(b)
 		return
@@ -96,7 +98,7 @@ func (s *Server) uploadLink(req map[string]any, caller string) any {
 
 // saveImage is wiki.image.save.
 func (s *Server) saveImage(draft string, req map[string]any, caller string) (any, func()) {
-	upload, fileID, page := str(req, "upload"), str(req, "file_id"), str(req, "slug")+".md"
+	upload, fileID, page := str(req, "upload"), str(req, "file_id"), fileOf(str(req, "slug"))
 	if (upload == "") == (fileID == "") {
 		return refusal{"HANDLER_ERROR", "wiki: send exactly one of upload and file_id"}, nil
 	}
@@ -131,4 +133,15 @@ func (s *Server) saveImage(draft string, req map[string]any, caller string) (any
 	}
 	s.Images[file] = slices.Clone(data)
 	return answer, func() { s.announce(draft, file) }
+}
+
+// importImage is wiki.image.import, for the pictures of Sites.
+func (s *Server) importImage(draft string, req map[string]any, caller string) (any, func()) {
+	data := s.Sites[str(req, "url")]
+	if data == nil {
+		return refusal{"NOT_ALLOWED", "wiki: images: the picture could not be fetched: the site answered 403"}, nil
+	}
+	const id = "imported"
+	s.uploads[id] = data
+	return s.saveImage(draft, map[string]any{"slug": req["slug"], "ref": str(req, "ref") + ".png", "file_id": id}, caller)
 }

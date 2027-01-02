@@ -620,6 +620,87 @@ var WidgetRegistry = map[string]TypeSchema{
 			},
 		},
 	},
+	"*charts.Scatter3D": {
+		TypeName: "*charts.Scatter3D",
+		ConfigFields: []Field{
+			{Name: "Title", GoType: "string",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).Title },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).Title = v.(string) },
+			},
+			{Name: "X", GoType: "string",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).X },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).X = v.(string) },
+			},
+			{Name: "Y", GoType: "string",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).Y },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).Y = v.(string) },
+			},
+			{Name: "Z", GoType: "string",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).Z },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).Z = v.(string) },
+			},
+			{Name: "ColorBy", GoType: "string",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).ColorBy },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).ColorBy = v.(string) },
+			},
+			{Name: "SizeBy", GoType: "string",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).SizeBy },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).SizeBy = v.(string) },
+			},
+			{Name: "LabelBy", GoType: "string",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).LabelBy },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).LabelBy = v.(string) },
+			},
+			{Name: "DetailBy", GoType: "string",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).DetailBy },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).DetailBy = v.(string) },
+			},
+			{Name: "Drag", GoType: "charts.ScatterDrag",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).Drag },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).Drag = v.(charts.ScatterDrag) },
+			},
+			{Name: "EqualScale", GoType: "bool",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).EqualScale },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).EqualScale = v.(bool) },
+			},
+			{Name: "Fill", GoType: "theme.ColorValue",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).Fill },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).Fill = v.(theme.ColorValue) },
+			},
+			{Name: "ShowAxes", GoType: "bool",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).ShowAxes },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).ShowAxes = v.(bool) },
+			},
+			{Name: "ShowLegend", GoType: "bool",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).ShowLegend },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).ShowLegend = v.(bool) },
+			},
+			{Name: "ShowTooltip", GoType: "bool",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).ShowTooltip },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).ShowTooltip = v.(bool) },
+			},
+			{Name: "PointRadiusMult", GoType: "float64",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).PointRadiusMult },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).PointRadiusMult = v.(float64) },
+			},
+			{Name: "LegendGapMult", GoType: "float64",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).LegendGapMult },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).LegendGapMult = v.(float64) },
+			},
+			{Name: "PlotInsetMult", GoType: "float64",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).PlotInsetMult },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).PlotInsetMult = v.(float64) },
+			},
+			{Name: "TooltipPadMult", GoType: "float64",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).TooltipPadMult },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).TooltipPadMult = v.(float64) },
+			},
+			{Name: "Colors", GoType: "*charts.ColorScale",
+				Get: func(w core.Widget) any { return w.(*charts.Scatter3D).Colors },
+				Set: func(w core.Widget, v any) { w.(*charts.Scatter3D).Colors = v.(*charts.ColorScale) },
+			},
+		},
+	},
 	"*charts.TimeSpanPicker": {
 		TypeName: "*charts.TimeSpanPicker",
 		ConfigFields: []Field{
@@ -2138,6 +2219,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set:         func(w core.Widget, v any) { w.(*files.FileExplorer).OverflowY = v.(inputs.Overflow) },
 				EnumOptions: []EnumOption{{Name: "OverflowVisible", Value: 0}, {Name: "OverflowHidden", Value: 1}, {Name: "OverflowAuto", Value: 2}, {Name: "OverflowScroll", Value: 3}, {Name: "OverflowDefault", Value: 4}},
 			},
+			{Name: "ClickTogglesRow", GoType: "bool",
+				Get: func(w core.Widget) any { return w.(*files.FileExplorer).ClickTogglesRow },
+				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).ClickTogglesRow = v.(bool) },
+			},
 			{Name: "Selection", GoType: "selection.Mode",
 				Get:         func(w core.Widget) any { return w.(*files.FileExplorer).Selection },
 				Set:         func(w core.Widget, v any) { w.(*files.FileExplorer).Selection = v.(selection.Mode) },
@@ -3628,6 +3713,10 @@ var WidgetRegistry = map[string]TypeSchema{
 	"*inputs.ChatTabs": {
 		TypeName: "*inputs.ChatTabs",
 		ConfigFields: []Field{
+			{Name: "TitleLimit", GoType: "int",
+				Get: func(w core.Widget) any { return w.(*inputs.ChatTabs).TitleLimit },
+				Set: func(w core.Widget, v any) { w.(*inputs.ChatTabs).TitleLimit = v.(int) },
+			},
 			{Name: "HistoryMenu", GoType: "[]menus.MenuItem",
 				CallSetter: func(w core.Widget, v any) bool {
 					x, ok := v.([]menus.MenuItem)
@@ -8835,6 +8924,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set:         func(w core.Widget, v any) { w.(*inputs.Tree).OverflowY = v.(inputs.Overflow) },
 				EnumOptions: []EnumOption{{Name: "OverflowVisible", Value: 0}, {Name: "OverflowHidden", Value: 1}, {Name: "OverflowAuto", Value: 2}, {Name: "OverflowScroll", Value: 3}, {Name: "OverflowDefault", Value: 4}},
 			},
+			{Name: "ClickTogglesRow", GoType: "bool",
+				Get: func(w core.Widget) any { return w.(*inputs.Tree).ClickTogglesRow },
+				Set: func(w core.Widget, v any) { w.(*inputs.Tree).ClickTogglesRow = v.(bool) },
+			},
 			{Name: "Selection", GoType: "selection.Mode",
 				Get:         func(w core.Widget) any { return w.(*inputs.Tree).Selection },
 				Set:         func(w core.Widget, v any) { w.(*inputs.Tree).Selection = v.(selection.Mode) },
@@ -9169,6 +9262,7 @@ var WidgetRegistry = map[string]TypeSchema{
 var Constructors = map[string]func(id string) core.Widget{
 	"*core.BaseWidget":                   func(id string) core.Widget { return core.NewBaseWidget(id) },
 	"*charts.Chart":                      func(id string) core.Widget { return charts.NewChart(id) },
+	"*charts.Scatter3D":                  func(id string) core.Widget { return charts.NewScatter3D(id) },
 	"*charts.TimeSpanPicker":             func(id string) core.Widget { return charts.NewTimeSpanPicker(id) },
 	"*datetime.AnalogClock":              func(id string) core.Widget { return datetime.NewAnalogClock(id) },
 	"*datetime.Calendar":                 func(id string) core.Widget { return datetime.NewCalendar(id) },
@@ -9278,6 +9372,7 @@ var Constructors = map[string]func(id string) core.Widget{
 var CtorExtraArgs = map[string]string{
 	"*core.BaseWidget":                   "",
 	"*charts.Chart":                      "",
+	"*charts.Scatter3D":                  "",
 	"*charts.TimeSpanPicker":             "",
 	"*datetime.AnalogClock":              "",
 	"*datetime.Calendar":                 "",
@@ -9564,6 +9659,8 @@ func GoTypeOf(v any) string {
 		return "charts.LinkColorMode"
 	case charts.ScaleKind:
 		return "charts.ScaleKind"
+	case charts.ScatterDrag:
+		return "charts.ScatterDrag"
 	case color.RGBA:
 		return "color.RGBA"
 	case core.Access:
@@ -10470,6 +10567,8 @@ func IsZero(v any) bool {
 		return x == 0
 	case charts.ScaleKind:
 		return x == 0
+	case charts.ScatterDrag:
+		return x == ""
 	case color.RGBA:
 		return x == (color.RGBA{})
 	case core.Access:
@@ -11386,6 +11485,14 @@ func ConvertLike(like, v any) (any, bool) {
 		}
 		if x, ok := v.(float64); ok {
 			return charts.ScaleKind(x), true
+		}
+		return nil, false
+	case charts.ScatterDrag:
+		if x, ok := v.(string); ok {
+			return charts.ScatterDrag(x), true
+		}
+		if x, ok := v.(int); ok {
+			return charts.ScatterDrag(string(rune(x))), true
 		}
 		return nil, false
 	case core.Access:

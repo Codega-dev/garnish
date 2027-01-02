@@ -40,8 +40,9 @@ var (
 	ErrNoImageLinks = errors.New("wiki: the server takes no images by link")
 	// ErrSignedOut answers every call while there is no token. Nothing was sent.
 	ErrSignedOut = errors.New("wiki: nobody is signed in")
-	// ErrNotPage refuses a write of something that is not a .md page.
-	ErrNotPage = errors.New("wiki: only .md pages can be written")
+	// ErrNotPage refuses a write of something that is no page, no guide file and no data file
+	// (IsDataFile), and a rename of one to another.
+	ErrNotPage = errors.New("wiki: only pages (.md, .ss), guides and data files can be written, and none can become another")
 	// ErrNotUTF8 refuses bytes that are not UTF-8, which would be altered.
 	ErrNotUTF8 = errors.New("wiki: the page is not valid UTF-8")
 )

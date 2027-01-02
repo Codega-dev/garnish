@@ -38,7 +38,12 @@ type picture struct {
 	// after is the block it goes after. instead, when not empty, is the address of
 	// the images it takes the place of.
 	after, instead string
-	failed         error // why it could not be stored, until it is tried again
+	put            func(ref string) // inserts it in place of these, for a deck of slides
+	failed         error            // why it could not be stored, until it is tried again
+	// address is where a picture of another site is, which the server gets by itself,
+	// and imported who waits for it. Such a picture has no data and no kind.
+	address  string
+	imported func(ref string, err error)
 }
 
 // pictureKind is one of the types the wiki takes.
@@ -77,18 +82,85 @@ func imageTopic(file string) string { return "image:" + file }
 // missing one that is selected, become the stored one instead. What the wiki does
 // not take is refused before anything is sent.
 func (p *Page) insertImage(file string, ed *editors.Editor, data []byte, ext string) (string, error) {
+	return p.takeImage(&picture{ed: ed, file: file, data: data, after: topBlock(ed), instead: p.replaced(file, ed, data)}, ext)
+}
+
+// takeImage stores pic, whose name ended in ext.
+func (p *Page) takeImage(pic *picture, ext string) (string, error) {
 	if !p.canEdit() {
 		return "", errors.New("this page is read only")
 	}
-	kind, err := kindOf(data, ext)
+	kind, err := kindOf(pic.data, ext)
 	if err != nil {
-		p.opts.Notify.Error(imageTopic(file), "The picture was not added: "+err.Error()+".")
+		p.opts.Notify.Error(imageTopic(pic.file), "The picture was not added: "+err.Error()+".")
 		return "", err
 	}
-	p.pictures = append(p.pictures, &picture{view: p.view, ed: ed, file: file, kind: kind, data: data,
-		after: topBlock(ed), instead: p.replaced(file, ed, data)})
+	pic.view, pic.kind = p.view, kind
+	p.pictures = append(p.pictures, pic)
 	p.sendPictures()
 	return "", errUploading
+}
+
+// importer has the server store the pictures of other sites that a paste brings.
+type importer struct {
+	p    *Page
+	file string
+	ed   *editors.Editor
+}
+
+// ImportImage implements editors.ImageImporter. A picture that cannot be had is left
+// out of the page: at its own address it shows to whoever may see that site, for as
+// long as it is there.
+func (i importer) ImportImage(src string, done func(url string, err error)) {
+	p := i.p
+	if !p.canEdit() {
+		done("", errors.New("this page is read only"))
+		return
+	}
+	p.pictures = append(p.pictures, &picture{view: p.view, ed: i.ed, file: i.file, address: src, imported: done})
+	p.sendPictures()
+}
+
+// pictureImported answers whoever asked for a picture of another site. What was left
+// out is told once for all pictures of a paste.
+func (p *Page) pictureImported(pic *picture, ref string, err error) {
+	p.dropPictures(func(o *picture) bool { return o == pic })
+	pic.imported(ref, err)
+	if err != nil {
+		p.leftOut = append(p.leftOut, leftOut{pic.address, err})
+	}
+	if slices.ContainsFunc(p.pictures, func(o *picture) bool { return o.address != "" && o.file == pic.file }) {
+		return
+	}
+	topic := imageTopic(pic.file)
+	p.opts.Notify.Clear(topic)
+	if left := p.leftOut; len(left) > 0 {
+		p.leftOut = nil
+		p.opts.Notify.Error(topic, leftOutText(left))
+	} else {
+		p.opts.Notify.Success(topic, "Added the pictures")
+	}
+	p.sync()
+}
+
+type leftOut struct {
+	address string
+	err     error
+}
+
+func leftOutText(left []leftOut) string {
+	from := "another site"
+	if u, err := url.Parse(left[0].address); err == nil && u.Host != "" {
+		from = u.Host
+	}
+	why := strings.TrimPrefix(plain(left[0].err), "wiki: ")
+	if errors.Is(left[0].err, wikifs.ErrNoImageLinks) {
+		why = "this wiki does not get pictures from other sites"
+	}
+	if len(left) == 1 {
+		return "A picture from " + from + " was left out: " + why + ". Copy the picture itself and paste it here."
+	}
+	return itoa(len(left)) + " pictures were left out. The one from " + from + ": " + why + ". Copy each picture itself and paste it here."
 }
 
 // replaced is the address of the image that data takes the place of, "" for none.
@@ -122,6 +194,19 @@ func (p *Page) sendPictures() {
 	}
 	pic, store := p.pictures[i], p.store
 	p.sending = pic
+	if pic.address != "" {
+		p.opts.Notify.Progress(imageTopic(pic.file), "Getting the pictures…")
+		pic.view.ImportImage(pic.file, "images/"+pictureName(pic.file), pic.address, func(ref string, err error) {
+			if p.sending == pic {
+				p.sending = nil
+				if pic.open(p) {
+					p.pictureImported(pic, ref, imageRefused(err, "the page is not in this draft any more"))
+				}
+				p.sendPictures()
+			}
+		})
+		return
+	}
 	p.opts.Notify.Progress(imageTopic(pic.file), "Storing the image…")
 	name := "images/" + pictureName(pic.file) + "." + pic.kind.ext
 	end := func(ref string, err error) {
@@ -188,7 +273,13 @@ func (p *Page) pictureSent(pic *picture, ref string, err error) {
 	} else {
 		p.opts.Notify.Success(topic, "Added the image")
 	}
-	if pic.instead == "" || pic.ed.ReplaceImageAddress(pic.instead, ref) == 0 {
+	replace := pic.ed.ReplaceImageAddress
+	if strings.HasPrefix(pic.instead, "data:") {
+		replace = pic.ed.SettleImageAddress // it came with a paste, and undoing takes it out
+	}
+	if pic.put != nil {
+		pic.put(ref)
+	} else if pic.instead == "" || replace(pic.instead, ref) == 0 {
 		now := insertAfter(pic.ed, pic.after, ref)
 		for _, o := range p.pictures {
 			if o.ed == pic.ed && o.after == pic.after {
@@ -236,7 +327,7 @@ func (p *Page) pictureNotice() *notice {
 // the page. The plugin numbers a name that is taken.
 func pictureName(file string) string {
 	if !isFolderPage(file) {
-		return strings.TrimSuffix(path.Base(file), ".md")
+		return strings.TrimSuffix(path.Base(file), wikifs.Ext(file))
 	}
 	if dir := path.Base(path.Dir(file)); dir != "/" {
 		return dir
@@ -265,8 +356,8 @@ func topBlock(ed *editors.Editor) string {
 // inlineImage is the data: address of an image of the document that holds
 // exactly data, "" when none does.
 func inlineImage(ed *editors.Editor, data []byte) string {
-	for _, leaf := range editors.LeavesInOrder(ed.Doc) {
-		if u, _ := leaf.Attr("url").(string); strings.HasPrefix(u, "data:") && dataURL(u) == string(data) {
+	for _, u := range ed.ImageAddresses() {
+		if strings.HasPrefix(u, "data:") && dataURL(u) == string(data) {
 			return u
 		}
 	}

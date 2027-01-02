@@ -31,10 +31,17 @@ func (w *WikiFS) callWith(ctx context.Context, c conn, op string, header map[str
 		return fmt.Errorf("%s: %w", handler, ErrSignedOut)
 	}
 	body, err := json.Marshal(req)
+	if err == nil && c.repo != "" {
+		body, err = withRepo(body, c.repo)
+	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", handler, err)
 	}
-	resp, err := gql.DoRateLimited(ctx, w.http, func() (*http.Request, error) {
+	client := w.http
+	if op == "improve" {
+		client = w.patient
+	}
+	resp, err := gql.DoRateLimited(ctx, client, func() (*http.Request, error) {
 		r, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/plugin/"+handler, bytes.NewReader(body))
 		if err != nil {
 			return nil, err

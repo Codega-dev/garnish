@@ -6,7 +6,7 @@ import "fmt"
 // must have a Build() in a .glimmer.go file of their own package, or paint,
 // or be listed in glimmerBuildExceptions. They are the designer's pages,
 // cards and the importable panel packages.
-var glimmerBuildRoots = []string{"pages", "cards", "chatpanel", "docpage", "wikipage", "widgets"}
+var glimmerBuildRoots = []string{"pages", "cards", "chatpanel", "docpage", "wikipage", "servedhost", "widgets"}
 
 // glimmerWidget is one named struct type, declared in a non-test Go file of
 // a glimmerBuildRoots package, whose value or pointer implements glimmer's
@@ -46,7 +46,7 @@ var glimmerBuildExceptions = map[string]string{
 	"example.com/garnish/cards.PrintPreview":     "print layout whose file carries dated \"no .glimmer.go by design\" markers (2026-09-08)",
 	"example.com/garnish/pages.PrintingHelp":     "pure-Go page whose file carries dated \"no .glimmer.go by design\" markers (2026-09-08)",
 	"example.com/garnish/pages.bugShotHost":      "internal bug-shot swap/relayout host, never opened in the designer",
-	"example.com/garnish/wikipage.detail":        "base type embedded by HistoryDetail and SignaturesDetail, whose Builds are in wikipage/*.glimmer.go",
+	"example.com/garnish/wikipage.detail":        "base type embedded by SignaturesDetail, whose Build is in wikipage/*.glimmer.go",
 	"example.com/garnish/wikipage.dialogShelf":   "internal holder for the dialogs Page's glimmer Build declares; never shown",
 	"example.com/garnish/wikipage.printed":       "print-only type: BuildPrint renders text on paper, no screen composition",
 }

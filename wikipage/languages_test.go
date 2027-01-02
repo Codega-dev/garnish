@@ -3,7 +3,9 @@ package wikipage
 import (
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/canvas"
@@ -198,6 +200,66 @@ func TestLinksAreOfferedWithoutTheLanguage(t *testing.T) {
 	r.showing("/en/tides.md")
 	r.p.followLink("/de/_index.md", core.ClassifyLink("/tides/"))
 	r.showing("/de/tides-de.md")
+}
+
+// Who opens a page before the one in front is there in the new language gets the page they opened.
+func TestAPageRightAfterTheLanguage(t *testing.T) {
+	free, opening := make(chan struct{}), make(chan struct{})
+	var held atomic.Bool
+	r := open(t, setup{pages: harbour(), srv: func(s *wikifake.Server) {
+		bilingual(s)
+		s.Hold = func(op string, _ map[string]any) {
+			switch {
+			case op == "languages" && held.Load():
+				<-free
+			case op == "page" && held.Load():
+				<-opening
+			}
+		}
+	}})
+	r.page("/en/_index.md")
+	r.quiet(100 * time.Millisecond)
+	held.Store(true)
+	r.p.switchLanguage("de")
+	r.p.openPath("/en/tides.md", "")
+	close(free)
+	r.quiet(100 * time.Millisecond)
+	close(opening)
+	r.showing("/en/tides.md")
+	r.quiet(100 * time.Millisecond)
+	if r.p.active != "/en/tides.md" {
+		t.Errorf("shows %s", r.p.active)
+	}
+}
+
+// Who changes the language twice gets the page in the second, though the first is answered too.
+func TestAnotherLanguageRightAfter(t *testing.T) {
+	free := []chan struct{}{make(chan struct{}), make(chan struct{})}
+	var held atomic.Bool
+	var asked atomic.Int32
+	pages := harbour()
+	pages["fr/tides-fr.md"] = doc("Marées", "Deux fois par jour.")
+	r := open(t, setup{pages: pages, srv: func(s *wikifake.Server) {
+		s.Languages = []string{"en", "de", "fr"}
+		s.Hold = func(op string, _ map[string]any) {
+			if op == "languages" && held.Load() {
+				if n := int(asked.Add(1)); n <= len(free) {
+					<-free[n-1]
+				}
+			}
+		}
+	}})
+	r.page("/en/tides.md")
+	r.quiet(100 * time.Millisecond)
+	held.Store(true)
+	r.p.switchLanguage("de")
+	r.until("the first question", func() bool { return asked.Load() == 1 })
+	r.p.switchLanguage("fr")
+	r.until("the second question", func() bool { return asked.Load() == 2 })
+	close(free[0])
+	r.quiet(100 * time.Millisecond)
+	close(free[1])
+	r.showing("/fr/tides-fr.md")
 }
 
 // On a phone the switch is a picture in the bar, and works the same.

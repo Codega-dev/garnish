@@ -70,7 +70,7 @@ func (s *boardLayoutStore) Load(done func(inputs.KanbanLayout, bool, error)) {
 
 func (s *boardLayoutStore) load() (inputs.KanbanLayout, bool, error) {
 	const q = `query($scope: String!) { savedBoardLayouts(filter: {scopeKey: {_eq: $scope}}) { id layout } }`
-	raw, err := s.inner.execute(q, map[string]any{"scope": s.inner.scopeKey})
+	raw, err := s.inner.executeLoad(q, map[string]any{"scope": s.inner.scopeKey})
 	if err != nil {
 		return inputs.KanbanLayout{}, false, serverErr(err)
 	}

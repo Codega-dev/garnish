@@ -22,6 +22,10 @@ const newDraftPick = "\x00new"
 // draftTopic is the topic of messages about a draft.
 const draftTopic = "wiki-draft:"
 
+// unsentTopic is that of a comment on a draft that was not sent: no other message may take
+// its text away.
+const unsentTopic = "wiki-unsent:"
+
 func (p *Page) dialog(id string) *dialogs.Dialog {
 	d, _ := p.lookup(id).(*dialogs.Dialog)
 	return d
@@ -57,14 +61,25 @@ func (p *Page) loadDrafts() {
 			return
 		}
 		p.draftsGot = n
+		about := slices.DeleteFunc(p.openAbout(), p.gone) // by the list before
 		p.draftsErr, p.draftsIn = err, true
 		if err == nil {
 			p.drafts = list
 			for _, d := range list {
 				delete(p.created, d.ID)
 			}
-			p.checkDraft()
+			for _, ref := range about {
+				if p.gone(ref) {
+					p.closeAbout(ref)
+				}
+			}
 		}
+		waiting := p.onDrafts
+		p.onDrafts = nil
+		for _, do := range waiting {
+			do()
+		}
+		p.servedList.refresh(n)
 		p.syncDrafts()
 		p.sync()
 	})
@@ -102,26 +117,81 @@ func (p *Page) draftName(ref files.Ref) string {
 	return string(ref)
 }
 
-// checkDraft notices that the draft shown is gone. Its tabs stay: they may
-// hold text that is saved nowhere.
-func (p *Page) checkDraft() {
-	if p.ref == "" || !p.draftsIn || p.draftsErr != nil || p.created[p.ref] || p.draftRow(p.ref) != nil {
-		return
+// gone reports that a draft is no more, as the last list of drafts says. One that was asked
+// for before the draft was made or named here says nothing about it.
+func (p *Page) gone(ref files.Ref) bool {
+	after, newer := p.created[ref]
+	return ref != "" && p.draftsIn && p.draftsErr == nil && p.draftRow(ref) == nil && (!newer || p.draftsGot > after)
+}
+
+// draftGone reports that the draft shown is no more.
+func (p *Page) draftGone() bool { return p.gone(p.ref) }
+
+// openAbout are the drafts that the page, and what is open over it, can do something to. One
+// can be there more than once.
+func (p *Page) openAbout() []files.Ref {
+	return []files.Ref{p.ref, p.servedPage.draft, p.review.signRef, p.ask.q.draft}
+}
+
+// closeAbout closes what is open over the page and does something to ref, a draft that has
+// just gone. The bar says why, or a message where the bar does not show or is about another
+// draft. What asks about leaving stays: one can still leave.
+func (p *Page) closeAbout(ref files.Ref) {
+	closed := false
+	shut := func(id string) {
+		closed = closed || p.dialog(id).IsOpen()
+		p.closeDialog(id)
 	}
-	text := "This draft is gone: somebody published or discarded it."
-	if p.unsavedText() {
-		text += " Your unsaved text is still in its tabs, so copy what you need before you leave."
+	if p.ask.q.draft == ref {
+		shut("wiki-ask-dialog")
 	}
-	p.general = &notice{severity: inputs.NoticeWarning, text: text,
+	if p.servedPage.draft == ref {
+		shut("wiki-served-dialog")
+		p.closeServed()
+	}
+	if p.review.signRef == ref {
+		shut("wiki-sign-dialog")
+		p.stopSigning()
+	}
+	if p.ref == ref {
+		for _, id := range []string{"wiki-version-dialog", "wiki-compare-dialog", "wiki-new-dialog", "wiki-guide-add-dialog"} {
+			shut(id)
+		}
+		p.bar.menu.Hide()
+	}
+	if closed {
+		p.sayGone(ref)
+	}
+}
+
+// sayGone says that ref is gone where the bar does not.
+func (p *Page) sayGone(ref files.Ref) {
+	if p.ref != ref || p.pane != "" || p.phone.covered {
+		p.opts.Notify.Warning(draftTopic+string(ref), "“"+p.draftName(ref)+"” is gone: somebody published or discarded it.")
+	}
+}
+
+// goneNotice says that the draft shown is gone. Its tabs stay: they may hold text that is
+// saved nowhere.
+func (p *Page) goneNotice() *notice {
+	return &notice{severity: inputs.NoticeWarning, text: "This draft is gone: somebody published or discarded it." + p.keepsText(),
 		actions: []noticeAction{{"Go to the published pages", func() { p.OpenDraft("") }}}}
+}
+
+// keepsText says, behind why the tabs can be saved no more, that they hold unsaved text.
+func (p *Page) keepsText() string {
+	if !p.unsavedText() {
+		return ""
+	}
+	return " Your unsaved text is still in its tabs, so copy what you need before you leave."
 }
 
 // OpenDraft shows a draft, or with "" the published pages, after asking about
 // unsaved text. The page in front stays in front where that draft has it.
 func (p *Page) OpenDraft(ref files.Ref) {
 	if ref == p.ref {
-		if p.listing {
-			p.closeDrafts()
+		if p.pane != "" {
+			p.closePane()
 		}
 		p.sync()
 		return
@@ -141,7 +211,6 @@ func (p *Page) showRef(ref files.Ref, wanted ...string) {
 		want = []string{p.active}
 	}
 	p.useRef(ref)
-	p.checkDraft()
 	p.wiki.LoadPages(ref, func(pages []wikifs.Page, err error) {
 		if p.ref != ref || p.active != "" || p.opening.path != "" {
 			return
@@ -211,7 +280,7 @@ func (p *Page) startEditing() {
 			return
 		}
 		p.closeEdit()
-		p.created[d.ID] = true
+		p.created[d.ID] = p.draftsAsked
 		p.OpenDraft(d.ID)
 		p.loadDrafts()
 	})
@@ -229,6 +298,21 @@ func (p *Page) finished(ref files.Ref) {
 	p.loadDrafts()
 }
 
+// whenNamed runs do once it is known what the draft is called: at once, or with the list of
+// drafts that is on its way.
+func (p *Page) whenNamed(ref files.Ref, do func()) {
+	if p.draftsIn || p.draftRow(ref) != nil || p.wiki.RefName(ref) != "" {
+		do()
+		return
+	}
+	w := p.wiki
+	p.onDrafts = append(p.onDrafts, func() {
+		if p.wiki == w {
+			do()
+		}
+	})
+}
+
 // publish publishes the draft shown, after saving what is not saved.
 func (p *Page) publish() { p.publishDraft(p.ref) }
 
@@ -236,23 +320,32 @@ func (p *Page) publishDraft(ref files.Ref) {
 	if ref == "" {
 		return
 	}
-	name := p.draftName(ref)
+	show := func() {
+		p.leave(func() {
+			p.whenNamed(ref, func() {
+				if p.gone(ref) { // while the comments were stored
+					p.sayGone(ref)
+					return
+				}
+				p.openServedWith("draft_publish", map[string]any{"draft": string(ref), "name": p.draftName(ref)})
+			})
+		}, nil)
+	}
 	if ref == p.ref && p.unsavedText() {
 		p.askFirst(question{title: "Save before publishing?", body: "These pages have unsaved text:\n" + p.unsavedList() + "\nOnly what is saved is published.",
-			ok: "Save and publish", onOK: func() { p.saveThen(func() { p.sendPublish(ref) }) }})
+			draft: ref, ok: "Save", onOK: func() { p.saveThen(show) }})
 		return
 	}
-	p.askFirst(question{title: "Publish “" + name + "”?", body: "Everybody will see its pages, and the draft is closed.",
-		ok: "Publish", onOK: func() { p.leave(func() { p.sendPublish(ref) }, nil) }})
+	show()
 }
 
-func (p *Page) sendPublish(ref files.Ref) {
+func (p *Page) sendPublish(ref files.Ref, o wikifs.PublishOptions) {
 	name := p.draftName(ref)
 	w := p.wiki
 	p.opts.Notify.Progress(draftTopic+string(ref), "Publishing “"+name+"”…")
 	btn := p.bar.button("wiki-publish")
 	btn.SetEnabled(false)
-	w.PublishDraft(ref, func(r wikifs.PublishResult, err error) {
+	w.PublishDraftWith(ref, o, func(r wikifs.PublishResult, err error) {
 		btn.SetEnabled(true)
 		p.opts.Notify.Clear(draftTopic + string(ref))
 		if p.wiki != w {
@@ -298,13 +391,9 @@ func (p *Page) refusedPublish(ref files.Ref, r wikifs.PublishResult, err error) 
 	case r.Status == wikifs.StatusUnsigned:
 		n.text = "The draft was not published. " + count(len(r.Unsigned), "page") + " still to be signed."
 		for _, u := range r.Unsigned {
-			text := u.Message
-			if text == "" {
-				text = "waiting for " + strings.Join(append(append([]string{}, u.Missing...), u.AnyOf...), ", ")
-			}
-			add(u.Path, text)
+			add(u.Path, unsignedText(u))
 		}
-		n.actions = append(n.actions, noticeAction{"Signatures…", p.openSignatures})
+		n.actions = append(n.actions, noticeAction{"Signatures…", func() { p.signaturesOf(ref) }})
 	case r.Status == wikifs.StatusUnresolved:
 		n.text = "The draft was not published. Accept or reject the suggested edits first: publishing would lose them."
 		if pages := suggestionsOn(r.Suggestions); len(pages) > 0 {
@@ -317,10 +406,24 @@ func (p *Page) refusedPublish(ref files.Ref, r wikifs.PublishResult, err error) 
 			}
 			n.rows = append(n.rows, noticeRow{p.PageTitle(s.Path) + ": suggested edits", func() { p.firstSuggestion(ref, s.Path) }})
 		}
+	case r.Status == wikifs.StatusChangeLog:
+		n.severity = inputs.NoticeWarning
+		n.text = "The draft is not published yet. It changes pages of guides, and their own pages do not say what changed. Write it there and publish again, or publish without."
+		for _, o := range r.ChangeLogs {
+			n.rows = append(n.rows, noticeRow{owedText(p, o), p.opener(ref, o.Page)})
+		}
+		n.actions = append(n.actions, noticeAction{"Publish without", func() {
+			p.general = nil
+			p.sync()
+			p.sendPublish(ref, wikifs.PublishOptions{SkipChangeLogs: true})
+		}})
 	case r.Status == wikifs.StatusConflict:
 		n.text = "The draft was not published. These pages were also changed since on the published side, in the same places."
 		for _, f := range r.Conflicts {
 			add(f.Path, "changed on both sides")
+		}
+		if p.access.Edit {
+			n.actions = append(n.actions, noticeAction{"Bring in published changes", func() { p.syncDraft(ref) }})
 		}
 	case r.Status == wikifs.StatusMoved:
 		n.text = "The draft was not published: somebody saved to it meanwhile. Look at what changed and publish again."
@@ -359,7 +462,7 @@ func (p *Page) discard(ref files.Ref) {
 	if ref == p.ref && p.unsavedText() {
 		body = "Its changes are deleted, with the text you have not saved. This cannot be undone."
 	}
-	p.askFirst(question{title: "Discard “" + name + "”?", body: body, ok: "Discard draft", onOK: func() { p.sendDiscard(ref, false) }})
+	p.askFirst(question{title: "Discard “" + name + "”?", body: body, draft: ref, ok: "Discard draft", onOK: func() { p.sendDiscard(ref, false) }})
 }
 
 func (p *Page) sendDiscard(ref files.Ref, anyones bool) {
@@ -375,7 +478,7 @@ func (p *Page) sendDiscard(ref files.Ref, anyones bool) {
 				owner = cmp.Or(d.CreatorName, d.Creator, owner)
 			}
 			p.askFirst(question{title: "Discard a draft that is not yours?", body: "“" + name + "” was made by " + owner + ". Its changes are deleted for everybody. This cannot be undone.",
-				ok: "Discard their draft", onOK: func() { p.sendDiscard(ref, true) }})
+				draft: ref, ok: "Discard their draft", onOK: func() { p.sendDiscard(ref, true) }})
 			return
 		}
 		if err != nil {
@@ -389,9 +492,11 @@ func (p *Page) sendDiscard(ref files.Ref, anyones bool) {
 }
 
 // question is one asked in the page's dialog. An empty other leaves that button
-// out; cancel runs when the dialog closes without an answer.
+// out; cancel runs when the dialog closes without an answer. draft is the one that an
+// answer does something to: the question closes when that is gone.
 type question struct {
 	title, body, ok, other string
+	draft                  files.Ref
 	onOK, onOther, cancel  func()
 }
 
@@ -438,10 +543,16 @@ func (p *Page) askDismissed() {
 	}
 }
 
-// guard runs next once nothing unsaved would be lost by it: at once, after a
-// save that succeeded, or after the person chose to discard the text or the
+// guard runs next, which closes the tabs, once nothing unsaved would be lost by it: at
+// once, after a save that succeeded, or after the person chose to discard the text or the
 // comments.
 func (p *Page) guard(next, cancel func()) {
+	p.afterSaving(func() { p.leaveUnsent(next, cancel) }, cancel)
+}
+
+// afterSaving is guard for a next that leaves the tabs open, and with them a comment that is
+// being written.
+func (p *Page) afterSaving(next, cancel func()) {
 	after := func() { p.leave(next, cancel) }
 	if !p.unsavedText() {
 		after()
@@ -488,14 +599,32 @@ func (p *Page) toggleChat() {
 		return
 	}
 	sheet.Toggle()
-	if !sheet.Open || p.chat != nil {
+	if !sheet.Open {
 		return
 	}
-	if p.chat = p.opts.ChatPanel(); p.chat != nil {
-		p.chat.Base().SetStretch(1, 1)
-		stamp(p.lookup("wiki-chat-slot").(*inputs.Container), p.chat)
+	if p.chat == nil {
+		if p.chat = p.opts.ChatPanel(); p.chat != nil {
+			p.chat.Base().SetStretch(1, 1)
+			stamp(p.lookup("wiki-chat-slot").(*inputs.Container), p.chat)
+		}
+	}
+	if chat, ok := p.chat.(interface{ Focus() }); ok {
+		chat.Focus()
 	}
 }
+
+// ToggleChat opens and closes the "Ask the wiki" drawer, for a host with a button of its
+// own for it. Without a panel (OfferChat) nothing happens.
+func (p *Page) ToggleChat() { p.toggleChat() }
+
+// ChatShown reports whether the drawer is open.
+func (p *Page) ChatShown() bool {
+	sheet, _ := p.lookup("wiki-chat-sheet").(*inputs.Drawer)
+	return sheet != nil && sheet.Open
+}
+
+// offersChat reports whether the page shows a way to the drawer.
+func (p *Page) offersChat() bool { return p.opts.ChatPanel != nil && !p.opts.OwnChatButton }
 
 // dropChat closes the drawer and lets the panel in it go. The next one asked for is
 // built anew.

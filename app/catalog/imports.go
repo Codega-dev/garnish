@@ -27,5 +27,6 @@ import (
 	_ "github.com/ricochet2200/glimmer/icons/svg"
 	_ "github.com/ricochet2200/glimmer/inputs"
 	_ "github.com/ricochet2200/glimmer/menus"
+	_ "github.com/ricochet2200/glimmer/slides"
 	_ "github.com/ricochet2200/glimmer/uml"
 )

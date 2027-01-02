@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"example.com/garnish/app/ratelimited"
 )
 
 // maxResponse caps the response body read into memory. One page of rows is
@@ -521,8 +523,10 @@ func doGraphQL(ctx context.Context, client *http.Client, endpoint, apiKey, query
 		return nil, AuthError(strings.TrimSpace(string(raw)))
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
+		retry := parseRetryAfter(resp.Header)
+		ratelimited.Refused(retry)
 		return nil, RateLimitedError{
-			RetryAfter: parseRetryAfter(resp.Header),
+			RetryAfter: retry,
 			Body:       strings.TrimSpace(string(raw)),
 		}
 	}

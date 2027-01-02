@@ -73,6 +73,10 @@ type EditorSource struct {
 	// NameOf is the name shown for an author id. Nil, or an empty answer, shows
 	// the id.
 	NameOf func(id string) string
+	// Mentions, when set, offers the people for an "@" in a new comment or reply, as
+	// inputs.Discussion.SetMentionSupplier says. One who is picked is written as
+	// WriteMentions does. Bind reads it.
+	Mentions func(query string, deliver func([]inputs.MentionCandidate))
 
 	store   *editors.CommentStore
 	ed      *editors.Editor
@@ -490,6 +494,9 @@ func (s *EditorSource) GiveBack(text string) {
 	}
 }
 
+// Unsent reports whether the person is writing a comment or a reply that they have not sent.
+func (s *EditorSource) Unsent() bool { return s.d != nil && s.d.Unsent() }
+
 // Bind mounts the source on d: Selection / Document modes, the source
 // itself, and the commands. Text that cannot be taken goes back to where it was
 // typed.
@@ -498,12 +505,16 @@ func (s *EditorSource) Bind(d *inputs.Discussion) {
 	d.SetFollowNewest(false)
 	d.SetModes(Modes())
 	d.SetSource(s)
+	if s.Mentions != nil { // else a host may have set one itself
+		d.SetMentionSupplier(s.Mentions)
+	}
 	d.SubscribeSubmitted(func(sub inputs.DiscussionSubmission) {
+		text := WriteMentions(sub.Text, sub.Mentions)
 		took, why := false, ""
 		if sub.ParentID != "" {
-			took, why = s.Reply(sub.ParentID, sub.Text), "The comment you answered is gone, or you may not comment here."
+			took, why = s.Reply(sub.ParentID, text), "The comment you answered is gone, or you may not comment here."
 		} else {
-			took, why = s.Add(sub.ModeKey == ModeDocument, sub.Text) != "", "There is no text to attach it to: click in the text first, or comment on the document."
+			took, why = s.Add(sub.ModeKey == ModeDocument, text) != "", "There is no text to attach it to: click in the text first, or comment on the document."
 		}
 		if took {
 			return

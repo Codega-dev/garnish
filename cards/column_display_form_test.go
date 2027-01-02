@@ -952,3 +952,16 @@ func TestPreviewChipFollowsRow(t *testing.T) {
 		t.Errorf("last change = %+v", last)
 	}
 }
+
+// The form shows another column: what the first one picked is no option of it, and its own
+// mapping stays.
+func TestColumnDisplayForm_AnotherColumnKeepsItsCellProps(t *testing.T) {
+	f := NewColumnDisplayForm()
+	f.SetValues(ColumnDisplayValues{CellWidget: "Withdrawn", CellFields: []string{"name"}, CellProps: map[string]string{"Text": "name"}})
+	widget := cellTemplateWidgets()[0]
+	prop := cellTemplateProps(widget)[0]
+	f.SetValues(ColumnDisplayValues{CellWidget: widget, CellFields: []string{"name"}, CellProps: map[string]string{prop: "name"}})
+	if f.cellWidget.Value() != widget || f.cellProps[prop] != "name" {
+		t.Errorf("shows %q with %v, want %q with %s from name", f.cellWidget.Value(), f.cellProps, widget, prop)
+	}
+}

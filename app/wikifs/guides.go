@@ -51,7 +51,7 @@ func (t *wikiTree) addSection(l *dirListing, p string, n treeNode, g Guide) {
 	t.dirs[p] = sub
 	l.entries = append(l.entries, files.FileEntry{Path: p, Name: n.Title, IsDir: true, Label: n.Title, Dimmed: n.Hidden})
 	if n.Slug != "" {
-		sub.page = "/" + n.Slug + ".md"
+		sub.page = SlugPath(n.Slug)
 		t.inGuide(n, g)
 	}
 	seen := map[string]int{}
@@ -67,7 +67,7 @@ func (t *wikiTree) addSection(l *dirListing, p string, n treeNode, g Guide) {
 			t.addSection(sub, row("#"+c.Title), c, g)
 			continue
 		}
-		at, page := row(c.Slug), "/"+c.Slug+".md"
+		at, page := row(c.Slug), SlugPath(c.Slug)
 		sub.entries = append(sub.entries, files.FileEntry{Path: at, Name: path.Base(page), Label: c.Title, Dimmed: c.Hidden})
 		t.rows[at] = page
 		t.inGuide(c, g)
@@ -76,7 +76,7 @@ func (t *wikiTree) addSection(l *dirListing, p string, n treeNode, g Guide) {
 
 // inGuide lists the page of n, once, and that g has it.
 func (t *wikiTree) inGuide(n treeNode, g Guide) {
-	page := "/" + n.Slug + ".md"
+	page := SlugPath(n.Slug)
 	if t.guides[page] == nil {
 		t.pages = append(t.pages, newPage(n.Slug, n.Title, n.Hidden))
 	}

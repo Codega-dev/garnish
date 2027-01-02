@@ -36,11 +36,11 @@ type link struct {
 	Headers []struct{ Name, Value string } `json:"headers"`
 }
 
-// useLink sends body to l, or reads it when l has no method.
+// useLink sends body to l with client, or reads it when l has no method.
 //
 // **On an answer other than 2xx, or a failed connection:** an error that says why
 // and not where.
-func (w *WikiFS) useLink(ctx context.Context, l link, body []byte) (*http.Response, error) {
+func (w *WikiFS) useLink(ctx context.Context, client *http.Client, l link, body []byte) (*http.Response, error) {
 	method := l.Method
 	if method == "" {
 		method = http.MethodGet
@@ -53,7 +53,7 @@ func (w *WikiFS) useLink(ctx context.Context, l link, body []byte) (*http.Respon
 		req.Header.Set(h.Name, h.Value)
 	}
 	withoutCredentials(req)
-	resp, err := w.http.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		var at *url.Error
 		if errors.As(err, &at) {
@@ -68,18 +68,30 @@ func (w *WikiFS) useLink(ctx context.Context, l link, body []byte) (*http.Respon
 	return resp, nil
 }
 
-// readLink reads what is behind a link, limit bytes at most.
+// readLink reads what is behind a link, limit bytes at most. What may be larger than an
+// image gets more time: the client's covers the whole of the transfer.
 func (w *WikiFS) readLink(ctx context.Context, at string, limit int64) ([]byte, error) {
-	resp, err := w.useLink(ctx, link{URL: at}, nil)
+	client := w.http
+	if limit > maxImageBytes {
+		client = w.patient
+	}
+	resp, err := w.useLink(ctx, client, link{URL: at}, nil)
 	if err != nil {
 		return nil, fmt.Errorf("wiki file: %w", err)
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err == nil && int64(len(b)) > limit {
+	if resp.ContentLength > limit {
 		return nil, fmt.Errorf("%w: over %d bytes", ErrTooLarge, limit)
 	}
-	return b, err
+	// Room for all of it at once: a buffer that grows holds a large file twice.
+	b := bytes.NewBuffer(make([]byte, 0, max(resp.ContentLength, 0)+bytes.MinRead))
+	if _, err = b.ReadFrom(io.LimitReader(resp.Body, limit+1)); err != nil {
+		return nil, err
+	}
+	if int64(b.Len()) > limit {
+		return nil, fmt.Errorf("%w: over %d bytes", ErrTooLarge, limit)
+	}
+	return b.Bytes(), nil
 }
 
 // readStored reads a file of the Files store as the caller, with their own grant
@@ -173,7 +185,7 @@ func (w *WikiFS) addImage(c conn, draft files.Ref, slug, image, mediaType string
 		if err != nil {
 			return "", err
 		}
-		sent, err := w.useLink(ctx, up.link, data)
+		sent, err := w.useLink(ctx, w.http, up.link, data)
 		if err != nil {
 			if again && ctx.Err() == nil {
 				continue
@@ -194,6 +206,30 @@ func (w *WikiFS) addImage(c conn, draft files.Ref, slug, image, mediaType string
 		}
 		return saved.Ref, err
 	}
+}
+
+// ImportImage has the server get the picture at address, a http or https one, and put
+// it into the draft as an image of page p. image is its name without an extension. It
+// answers the reference the page must use.
+//
+// **On a plugin that fetches no pictures:** ErrNoImageLinks, and nothing was made.
+func (v *View) ImportImage(p, image, address string, done func(ref string, err error)) {
+	if v.ref == "" {
+		v.w.enqueue(func() { done("", ErrNoDraft) })
+		return
+	}
+	ask(v.w, "image.import", nil, map[string]any{"slug": Slug(cleanPath(p)), "ref": image, "url": address, "draft": string(v.ref)},
+		func(a struct {
+			Ref string `json:"ref"`
+		}, err error) {
+			switch {
+			case unknownHandler(err):
+				err = fmt.Errorf("%w: %w", ErrNoImageLinks, err)
+			case err == nil && a.Ref == "":
+				err = errors.New("wiki.image.import: the answer names no image")
+			}
+			done(a.Ref, err)
+		})
 }
 
 // unknownHandler reports whether err is a server's answer about a handler its

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"path"
 	"strings"
 
 	"example.com/garnish/app/wikifs"
@@ -29,6 +30,18 @@ func (p *Page) savePDF() {
 		p.drawPDF(file, ed)
 		return
 	}
+	if mayPrintInPart(ed) {
+		d := wikifs.Printed{Path: file}
+		if isFolderPage(file) && path.Dir(file) != "/" {
+			d = wikifs.Printed{Folder: path.Dir(file)}
+		}
+		p.choosePrint(d, func() { p.serverPDF(file, ed) })
+		return
+	}
+	p.serverPDF(file, ed)
+}
+
+func (p *Page) serverPDF(file string, ed *editors.Editor) {
 	view := p.view
 	p.opts.Notify.Progress(pdfTopic, "Making the PDF…")
 	view.PDF(file, func(name string, data []byte, err error) {
@@ -45,8 +58,13 @@ func (p *Page) savePDF() {
 	})
 }
 
-// saveGuidePDF saves a whole guide as a PDF, as its pages are saved.
+// saveGuidePDF saves a guide as a PDF, as its pages are saved: all of it, or the pages
+// that the person chooses when its own page allows that.
 func (p *Page) saveGuidePDF(g wikifs.Guide) {
+	p.choosePrint(wikifs.Printed{Guide: g}, func() { p.wholeGuidePDF(g) })
+}
+
+func (p *Page) wholeGuidePDF(g wikifs.Guide) {
 	p.opts.Notify.Progress(pdfTopic, "Making the PDF of “"+g.Title+"”…")
 	p.view.GuidePDF(g, func(name string, data []byte, err error) {
 		if err != nil {
@@ -61,24 +79,16 @@ func (p *Page) keepPDF(name string, data []byte) {
 	if !strings.HasSuffix(strings.ToLower(name), ".pdf") {
 		name += ".pdf"
 	}
-	name = strings.NewReplacer("/", "-", "\\", "-", ":", "-").Replace(name)
-	save := p.opts.SaveFile
-	if save == nil {
-		save = p.saveFile
-	}
-	p.opts.Notify.Clear(pdfTopic)
-	save(name, data, func(err error) {
-		if err != nil {
-			p.opts.Notify.Error(pdfTopic, "The PDF was not saved: "+err.Error())
-			return
-		}
-		p.opts.Notify.Success(pdfTopic, "Saved "+name)
-	})
+	p.keepFile(pdfTopic, "The PDF", name, data)
 }
 
 // drawPDF draws the text of an editor on A4 sheets, as vectors with selectable
 // text.
 func (p *Page) drawPDF(file string, ed *editors.Editor) {
+	if wikifs.IsDeck(file) {
+		p.drawDeckPDF(file, ed)
+		return
+	}
 	doc, err := print.RenderVectorDocument(&printed{BaseWidget: core.NewBaseWidget("wiki-print"), ed: ed}, print.A4(), print.Options{
 		Footer: func(ctx print.PageContext) core.Widget {
 			l := inputs.NewLabel("wiki-print-footer-"+itoa(ctx.Page), "Page "+itoa(ctx.Page)+" of "+itoa(ctx.Total))

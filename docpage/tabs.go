@@ -16,7 +16,7 @@ func (p *Page) closeOthers(file string) {
 	}
 	reading, _ := p.FocusedEditor()
 	for _, other := range p.OpenPaths() {
-		if other == file || p.editorByPath[other].IsDirty() {
+		if other == file || p.unsaved(other) {
 			continue
 		}
 		p.removeEditorTabByPath(other)
