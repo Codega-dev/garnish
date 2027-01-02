@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -263,6 +264,33 @@ func TestACommentOnADraftThatIsGone(t *testing.T) {
 		if n := r.note(draftTopic + ref); n.Text != "" {
 			t.Errorf("the server's error shows: %q", n.Text)
 		}
+	}
+}
+
+// A comments read held in flight reports the draft unknown once the draft is gone,
+// and the person must not see the server's error.
+func TestACommentReadAfterTheDraftIsGone(t *testing.T) {
+	r := listed(t)
+	held, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	r.srv.With(func() {
+		r.srv.Hold = func(op string, req map[string]any) {
+			if op == "draft.comments" && req["draft"] == "d1" {
+				once.Do(func() { close(held) })
+				<-release
+			}
+		}
+	})
+	before := len(r.srv.Requests("draft.comments"))
+	r.talk("d1").load()
+	<-held
+	r.loses("d1")
+	r.talksLeft(1)
+	close(release)
+	r.until("the held read to land", func() bool { return len(r.srv.Requests("draft.comments")) >= before+1 && r.p.gone("d1") })
+	r.quiet(100 * time.Millisecond)
+	if n := r.note(draftTopic + "d1"); n.Text != "" {
+		t.Errorf("the server's error shows: %q", n.Text)
 	}
 }
 
