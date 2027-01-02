@@ -51,8 +51,8 @@ func TestWorkflow_SampleBuildsNodesAndEdges(t *testing.T) {
 // at Small density; Refresh is an icon-only button (Icon variant,
 // IconRefresh glyph, plain "Refresh" tooltip, no text label); the status
 // label keeps its stretch and wrap. Rendered headless with a theme
-// active, the title's text centre, the kind box's centre and the icon
-// button's centre share one Y within a pixel.
+// active, the title's text centre, the kind box's visible-box centre and
+// the icon button's centre share one Y within a pixel.
 func TestWorkflow_ToolbarRhythm(t *testing.T) {
 	prev := theme.Active()
 	theme.SetTheme(themes.Light())
@@ -138,7 +138,17 @@ func TestWorkflow_ToolbarRhythm(t *testing.T) {
 		}
 		return b - a
 	}
-	ty, ky, ry := centreY(title.Bounds()), centreY(kind.Bounds()), centreY(refresh.Bounds())
+	// Kind is a Small labelled field, so its bounds include the label row
+	// above the box people see. Measure it by its visible box: its bounds
+	// less the top and bottom AlignInsets gives at its laid-out width.
+	kb := kind.Bounds()
+	ab, ok := core.Widget(kind).(core.AlignBoxer)
+	if !ok {
+		t.Fatalf("workflow-kind %T does not report AlignInsets", kind)
+	}
+	top, bottom := ab.AlignInsets(kb.W)
+	visible := render.Rect{X: kb.X, Y: kb.Y + top, W: kb.W, H: kb.H - top - bottom}
+	ty, ky, ry := centreY(title.Bounds()), centreY(visible), centreY(refresh.Bounds())
 	if title.Bounds().IsEmpty() || kind.Bounds().IsEmpty() || refresh.Bounds().IsEmpty() {
 		t.Fatalf("toolbar widgets never laid out: title=%+v kind=%+v refresh=%+v",
 			title.Bounds(), kind.Bounds(), refresh.Bounds())
