@@ -6,9 +6,6 @@ the dumb tables — `workflowStates`, `workflowTransitions`,
 `ticketLog`, `ticketComments` — so the same code serves every plugin's
 kinds without understanding any of them.
 
-<!-- Repo-side source for the server page garnish/pages/workflow.md.
-     Edit HERE and push with kbupload. -->
-
 ## Data
 
 All reads go through `app/workflowgraph` (pure data + fetchers over an

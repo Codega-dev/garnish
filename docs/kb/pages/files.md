@@ -6,9 +6,6 @@ itself is package `docpage` ([its page](docpage.md) has the comment margin, the
 font picker and the hooks); `pages/files.go` mounts it and adds what only
 garnish has.
 
-<!-- Repo-side source for the server page garnish/pages/files.md.
-     Edit HERE and push with kbupload. -->
-
 ## What garnish adds
 
 - **Backend.** `Files.Wire` binds the omni Files store of the current project

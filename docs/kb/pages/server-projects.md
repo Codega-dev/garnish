@@ -6,9 +6,6 @@ copy of it, in [webdisk](webdisk.md), and [project sync](project-sync.md) keeps 
 copy level with a draft. The desktop build has none of this: a project there is a folder
 on the disk.
 
-<!-- Repo-side source for the server page garnish/pages/server-projects.md.
-     Edit HERE and push with kbupload. -->
-
 ## Who does what
 
 | Package | Does |

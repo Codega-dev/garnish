@@ -6,9 +6,6 @@ table. A field row owns its own ordered list of *when → value* rows ending in
 The model and runtime are glimmer's — see glimmer's
 [Field conditions](../../../../glimmer/docs/kb/field-conditions.md).
 
-<!-- Repo-side source for the server page garnish/designer/field-conditions.md.
-     Edit HERE and push with kbupload. -->
-
 ## In the inspector
 
 - A plain field shows a faint **⊕** after its name. A field with no

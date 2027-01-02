@@ -12,9 +12,6 @@ A scaffolded project gets the same shape from `pages/main_widget.go`:
 `inputs.NewAppShell("main-shell")`, a picked `ShellNav` variant, and a page set
 of Home, Settings and any selected plugin pages.
 
-<!-- Repo-side source for the server page garnish/pages/shell.md.
-     Edit HERE and push with kbupload. -->
-
 ## The shell widget
 
 The shell is glimmer's `inputs.AppShell` — `inputs.NewAppShell(id)` returns one,

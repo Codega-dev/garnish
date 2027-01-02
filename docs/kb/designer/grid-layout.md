@@ -5,9 +5,6 @@ count. The designer edits both in the inspector and saves them through the
 glimmer file; resizing the canvas frame shows the reflow, because the layout
 does it (glimmer `layout.NewAutoGridLayout`), not designer code.
 
-<!-- Repo-side source for the server page garnish/designer/grid-layout.md.
-     Edit HERE and push with kbupload. -->
-
 ## The two modes
 
 A node with `layout: "Grid"` is in one of two modes, never both:

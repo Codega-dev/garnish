@@ -208,7 +208,7 @@ func TestTableEmbedFlatByDefault(t *testing.T) {
 }
 
 // hierInsertBody is a hierarchy block that also declares insertDefaults, as
-// the mci contextgen emits for a requirements table.
+// a page's requirements table does.
 const hierInsertBody = "query: table\ntable: requirements\ncolumns: [title, coverageState]\n" +
 	"hierarchy: parentId\ninsertDefaults: {\"component\": \"glimmer/inputs/alert\"}\n" +
 	"filter: {\"component\": {\"_in\": [\"glimmer\", \"glimmer/inputs\", \"glimmer/inputs/alert\"]}}"

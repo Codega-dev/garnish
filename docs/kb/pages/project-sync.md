@@ -7,9 +7,6 @@ is `app/projectsync`, a package with no user-interface code in it. Its API is
 in its godoc; the plan it is part of is
 [browser-projects](../../plans/browser-projects.md).
 
-<!-- Repo-side source for the server page garnish/pages/project-sync.md.
-     Edit HERE and push with kbupload. -->
-
 ## The model
 
 - The folder follows one **draft** of the repository, or the main version.

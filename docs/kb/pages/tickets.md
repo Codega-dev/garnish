@@ -10,9 +10,6 @@ answer "I have twenty of these to close" without leaving the list. For
 watching running work on a kanban board instead, see the [Board
 page](board.md).
 
-<!-- Repo-side source for the server page garnish/pages/tickets.md.
-     Edit HERE and push with kbupload. -->
-
 ## Inclusion
 
 `stateInclusionRead` (`pages/tickets_filters.go`) is the Read half of the

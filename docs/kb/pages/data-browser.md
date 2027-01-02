@@ -4,9 +4,6 @@ The Data destination opens any table the caller can read, with no page
 designed for it. A person who just made a table through an AI client
 opens Data, picks it, and works in it like a spreadsheet.
 
-<!-- Repo-side source for the server page garnish/pages/data-browser.md.
-     Edit HERE and push with kbupload. -->
-
 ## Shape
 
 `DataBrowser` (`pages/data_browser.glimmer.go`) is a rail tab, "Data",

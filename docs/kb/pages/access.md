@@ -13,10 +13,6 @@ lists the group's roles and opens `AccessRoleEditor`
 source words and the role grid (catalog, grid resolution, diff, summary)
 live in `app/access` so the pages only wire them.
 
-<!-- Repo-side source for the server page garnish/pages/access.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
-
 ## What the user can do
 
 - Browse the group hierarchy by path, names only, with the Tree's filter

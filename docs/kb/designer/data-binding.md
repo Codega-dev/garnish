@@ -7,9 +7,6 @@ the one Configure-data dialog. See also
 caller may alter, the Table header itself can add, rename, and delete
 columns, and the Source step can create a server table.
 
-<!-- Repo-side source for the server page garnish/designer/data-binding.md.
-     Edit HERE and push with kbupload. -->
-
 ## Source
 
 A rows widget binds one server table (its GraphQL query field), a `func()

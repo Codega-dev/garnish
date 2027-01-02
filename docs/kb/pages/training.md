@@ -7,9 +7,6 @@ is its own card reading the same ticket. Nothing on the page is a
 dataset, a corpus, or a model: those are columns of the run, or files
 the run names.
 
-<!-- Repo-side source for the server page garnish/pages/training.md.
-     Edit HERE and push with kbupload. -->
-
 ## The run is the subject
 
 A run is one row of the `sftTrainings` ticket kind: a dataset file, a

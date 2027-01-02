@@ -8,9 +8,6 @@ and patches the user's diagram edits into the draft the server receives.
 `NewUml` builds the page, pads the toolbar, wires Preview/Apply/Auto-arrange
 and imports the schema on appear.
 
-<!-- Repo-side source for the server page garnish/pages/uml.md.
-     Edit HERE and push with kbupload. -->
-
 ## What the user can do
 
 - Rearrange tables and associations on the canvas; activate a table to show

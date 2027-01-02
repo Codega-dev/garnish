@@ -525,7 +525,7 @@ func (f *UploadsFS) lookupID(p string) (string, bool) {
 // (folderID, filename), or ok=false. A file's identity in the store is its
 // folder plus its name; matching on that — rather than on the byPath cache
 // key, whose folder segment is the server's UUID ltree, not the human name
-// path a WriteFile caller passes — lets a name-path writer (e.g. cmd/kbupload)
+// path a WriteFile caller passes — lets a name-path writer
 // find the row it should REPLACE instead of creating a duplicate beside it.
 // Requires the file list to be cached (a prior ReadDir); see filesListDoc's
 // limit.

@@ -6,9 +6,6 @@ key, codegen schema path), the signed-in state with sign-out, and the
 ask-before-fetching-feature-suggestions switch. Schema preview/apply lives on
 the UML page instead.
 
-<!-- Repo-side source for the server page garnish/pages/settings.md.
-     Edit HERE and push with kbupload. -->
-
 ## Tabs
 
 - **General (connection):** data server URL, API key (password field), signed-in

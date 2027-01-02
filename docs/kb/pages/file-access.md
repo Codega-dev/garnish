@@ -4,9 +4,6 @@ How the app reads and writes files, and what each piece is called. There are two
 families: **widget file sources**, which a widget is handed, and **plain file
 code**, which calls Go's `os` package.
 
-<!-- Repo-side source for the server page garnish/pages/file-access.md.
-     Edit HERE and push with kbupload. -->
-
 ```text
  WIDGET FILE SOURCES                     PLAIN FILE CODE
  (a widget is handed one)                (calls Go's os package)

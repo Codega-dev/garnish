@@ -3,9 +3,6 @@
 `app/servedpage` shows a page that a plugin of an omni server, or the server itself, serves as
 a glimmer file: in an application that is not the designer, and without the designer in it.
 
-<!-- Repo-side source for the server page garnish/pages/servedpage.md.
-     Edit HERE and push with kbupload. -->
-
 A plugin declares its pages with `plugin.ServeViewsDescribe` (`../omni/docs/kb/plugins/views.md`).
 The designer's own reader, `app/views` with `cards.GlimmerView`, turns such a file into the
 designer's document. This one builds the widgets straight from glimmer's catalog, and a test

@@ -4,9 +4,6 @@ The Views tab of the Data destination opens a **saved view**: a screen an
 AI client wrote as text and stored in omni's `SavedViews` table. The person
 opens Data, then Views, picks one, and sees it, with no designer chrome.
 
-<!-- Repo-side source for the server page garnish/pages/saved-views.md.
-     Edit HERE and push with kbupload. -->
-
 ## Shape
 
 `SavedViewsPage` (`pages/saved_views.glimmer.go` + `saved_views.go`) is the

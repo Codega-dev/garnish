@@ -14,7 +14,7 @@
 //
 // Output: PNGs into the drag-and-drop wiki section's asset folder
 // (docs/kb/designer/drag-and-drop/index.assets/), embedded by that section's
-// drop-regions.md and pushed to the server by cmd/kbupload.
+// drop-regions.md.
 // Like cmd/widget-shots it draws straight onto a pure-Go CPU surface
 // (canvas.NewCPUSurface) — no ebiten frame, no window. (It still links ebiten
 // transitively through the widgets package, so it is not yet cgo-free on Linux.)
