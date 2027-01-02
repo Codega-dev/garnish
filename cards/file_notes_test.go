@@ -154,6 +154,7 @@ func TestFileNotes_RemoveAndEraseResolveAndTakeMarkOff(t *testing.T) {
 	}
 	m2 := fn.CommitStroke(inputs.ToolPen, []inputs.Point{normPoint(ov, leafBounds(t, ov, "b"))})
 	waitPump(t, fn.Update, func() bool { return fake.postCount() == 2 })
+	awaitNote(t, fn, m2)
 	fn.EraseMark(m2)
 	waitPump(t, fn.Update, func() bool { return fake.resolveCount() == 2 })
 	if len(ov.Strokes()) != 0 {
