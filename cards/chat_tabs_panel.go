@@ -59,6 +59,10 @@ func (p *ChatTabsPanel) newTab(id string) chatpanel.Tab {
 	panel.SubscribeTicketOpenRequested(func(id, kind string) {
 		p.ticketOpen.Publish(chatTabsTicketOpen{id: id, kind: kind})
 	})
+	// A tab shows its model picker from the start. Posted, not called: a
+	// tab opened for a stored conversation fetches the models itself
+	// before the next Update, and then this does nothing.
+	panel.post(panel.fetchModelsOnce)
 	return panel
 }
 
