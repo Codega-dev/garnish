@@ -23,6 +23,8 @@ const (
 	HandlerSaveDraft = "mci.design.draft.save"
 	// HandlerStopDraft ends a running draft round.
 	HandlerStopDraft = "mci.design.draft.stop"
+	// HandlerReopenDraft takes a draft back to review without a round.
+	HandlerReopenDraft = "mci.design.draft.reopen"
 )
 
 // Kinds a design can be filed as.
@@ -110,9 +112,11 @@ type Bundle struct {
 	BriefChanged bool
 	// Draft is the draft's file, "" when the design has none; DraftSamples are
 	// its sample rows, and DraftBefore is the draft as the last round found it.
+	// DraftLost are the lines of a person's edits that it changed anyway.
 	Draft        string
 	DraftSamples json.RawMessage
 	DraftBefore  string
+	DraftLost    []string
 }
 
 // BoardByID returns the board with id, or nil.
@@ -162,6 +166,7 @@ type wireBundle struct {
 	Draft         string                  `json:"draft"`
 	DraftSamples  json.RawMessage         `json:"draft_samples"`
 	DraftBefore   string                  `json:"draft_before"`
+	DraftLost     []string                `json:"draft_lost"`
 }
 
 func (c *Client) call(ctx context.Context, handler string, body any) (json.RawMessage, error) {
@@ -209,7 +214,7 @@ func DecodeBundle(raw json.RawMessage) (Bundle, error) {
 		Questions: Lines(w.Questions), Decisions: Lines(w.Decisions), Gaps: Lines(w.Gaps),
 		Exports: Lines(w.Exports), Annotations: w.Annotations, Description: w.Description,
 		ChangeRequest: w.ChangeRequest, Picked: w.Picked, Running: w.Running,
-		BriefChanged: w.BriefChanged, Draft: w.Draft, DraftSamples: w.DraftSamples, DraftBefore: w.DraftBefore,
+		BriefChanged: w.BriefChanged, Draft: w.Draft, DraftSamples: w.DraftSamples, DraftBefore: w.DraftBefore, DraftLost: w.DraftLost,
 	}
 	for _, wb := range w.Boards {
 		bd := Board{ID: wb.ID, Title: wb.Title, W: wb.W, H: wb.H, Reason: wb.Reason}
@@ -271,6 +276,16 @@ func (c *Client) StopDraft(ctx context.Context, ticketID string) error {
 		return err
 	}
 	return envelope(raw, HandlerStopDraft)
+}
+
+// ReopenDraft takes a draft that was handed off, or whose round failed, back to review so
+// a person can go on with it: mci.design.draft.reopen. No round runs.
+func (c *Client) ReopenDraft(ctx context.Context, ticketID string) error {
+	raw, err := c.call(ctx, HandlerReopenDraft, map[string]any{"ticketId": ticketID})
+	if err != nil {
+		return err
+	}
+	return envelope(raw, HandlerReopenDraft)
 }
 
 // Approve takes the Approve edge: mci.design.approve. It returns the

@@ -145,20 +145,32 @@ folder, so the project's page stays as it is until the design is approved and bu
   (`mci.design.draft.stop`), which gives the draft back as it was, with the message.
 - **Undo round** brings back the draft from before the last round, and a second time the
   round's.
-- Open notes that were drawn on the draft's picture show on its canvas, where they were
-  drawn, after the numbers of the file's own.
+- When the round changed lines that the person had edited, the bar names the widgets
+  ("The round overrode …") until the draft is saved again. The design's comments have the
+  lines.
+- A draft that was approved, or whose round failed, is there to look at. **Edit again**
+  (`mci.design.draft.reopen`) takes the design back to review. No model runs.
+- Open notes that were drawn on the draft's picture show on its canvas, at the widget they
+  are about, after the numbers of the file's own.
 - The design's sample rows show in the page's Trees, Tables and Lists. They are never in
   the document.
+
+### A page at its full width
+
+A tab's page is a `widgets.CanvasFrame`, a glimmer `inputs.FitWidth`, around the `*widgets.Canvas` (`widgets.CanvasIn`
+gets it back). For a file below `pages/` the frame lays the canvas out 1200 wide, which is
+also the width of a draft's picture, and shows it smaller when the tab is narrower. The
+canvas works in the page's own pixels throughout. Cards and widgets have the tab's width.
 
 ### One part at a time
 
 A page with dialogs as direct children of its root shows either the page or one of its
-dialogs: the **Showing** choice (in the row `designer-parts`, which also has the note tools) picks which, and selecting a widget brings
+dialogs: the choice `designer-parts-choice`, in the link bar, picks which, and selecting a widget brings
 its part into view. This is the canvas's alone; nothing is written to the document.
 
 ### File notes and the send row
 
-A file tab's page stays a `*widgets.Canvas`, but the canvas hosts its
+The canvas hosts its
 document root inside an `inputs.DrawOverlay` around the root, so a drawn
 mark is placed relative to the document root and stays on the same place
 of the document when the canvas scrolls, the pane resizes, or another
@@ -194,18 +206,24 @@ updates the body; Remove and Erase resolve). When a file tab with an
 open design becomes active, the design's bundle is loaded off the UI
 thread and the open annotations whose scope `alt` equals the file are
 put back as marks; annotations with another `alt` (boards) are not
-shown on the canvas. A mark stays where it was drawn when its widget
-is moved or deleted; its note stays open.
+shown on the canvas.
+
+A mark stays with one node: the smallest at an arrow's tip, or the one whose rectangle is
+most like the box or the pen line (`cards/file_notes_attach.go`). The anchor's `stroke` has
+that node and its rectangle at the time behind the points, `;x y w h id` in 0…1 of the
+page, and the mark is drawn where the node is now. It does not show while the node does
+not, as in a dialog that is not open; picking the note in the Notes tab shows that part. When the
+node is deleted the mark goes back to where it was drawn. Its note stays open.
 
 The send row (`designer-send`, in `canvas-slot` directly above
 `designer-link`) is present only while the active tab is a linkable
 file whose open design is in `review`; otherwise it is hidden, taking
-no space, and no note box opens. The tool group shows with it, in the row
-above (`designer-parts`, `designer-tools`: Pen, Arrow, Box, Erase; no tool
+no space, and no note box opens. The tool group is the first thing in
+it (`designer-tools`, icons for Pen, Arrow, Box and Erase; no tool
 selected means `ToolSelect`, pressing the selected tool again returns to
-`ToolSelect`). It holds a text field (`designer-send-text`, placeholder "What should change?")
+`ToolSelect`). Then come a text field (`designer-send-text`, placeholder "What should change?")
 and the Send button (`designer-send-btn`, reading "Send for a round",
-or "Send for a round · N notes" while the file has N open notes). On a
+or "Send with N notes" while the file has N open notes). On a
 file tab whose file has an open design (in any state) the strip's Notes
 tab is shown and lists the file's open notes from
 `FileNotes.OpenNotes()`, with its count badge; activating a row opens

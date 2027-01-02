@@ -6,8 +6,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"example.com/garnish/app/designs"
 	"example.com/garnish/app/models/gowrite"
@@ -38,6 +41,8 @@ type draftTab struct {
 	sendNext       bool   // a round is to start once the save is through
 	sent           string // what the round was asked, which a stop gives back
 	stopping       bool
+	reopening      bool
+	lost           []string // what the last round changed of the person's edits
 }
 
 func (d *Designer) draftOf(c *widgets.Canvas) *draftTab {
@@ -54,7 +59,7 @@ func (d *Designer) draftFailed(what string, err error) {
 // openDraft opens the draft of the design with id, or its tab when it has one.
 func (d *Designer) openDraft(id string) {
 	for i := 0; i < d.canvasTabs.Stack().Count(); i++ {
-		if c, ok := d.canvasTabs.Stack().PageAt(i).(*widgets.Canvas); ok {
+		if c, ok := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(i)); ok {
 			if dt := d.draftOf(c); dt != nil && dt.id == id {
 				d.canvasTabs.Select(i)
 				d.raise()
@@ -86,7 +91,7 @@ func (d *Designer) showDraft(id string, b designs.Bundle) error {
 	if d.drafts == nil {
 		d.drafts = map[string]*draftTab{}
 	}
-	dt := &draftTab{id: id, repo: b.Repo, file: b.File, state: b.State, stored: b.Draft, want: b.Draft, before: b.DraftBefore}
+	dt := &draftTab{id: id, repo: b.Repo, file: b.File, state: b.State, stored: b.Draft, want: b.Draft, before: b.DraftBefore, lost: b.DraftLost}
 	d.drafts[path] = dt
 	d.OpenCanvasTab(path)
 	if d.canvas == nil || d.canvas.Path != path { // it said why
@@ -189,7 +194,7 @@ func (d *Designer) storeDraft(c *widgets.Canvas, dt *draftTab) {
 				d.showDraftBar(c, dt)
 				return
 			}
-			dt.stored = want
+			dt.stored, dt.lost = want, nil
 			d.storeDraft(c, dt)
 		})
 	}()
@@ -282,7 +287,7 @@ func (d *Designer) lookupDraft(c *widgets.Canvas, dt *draftTab) {
 				return // the next look will do, or something happened since
 			}
 			if ended {
-				dt.before = b.DraftBefore
+				dt.before, dt.lost = b.DraftBefore, b.DraftLost
 				if err := d.replaceDraft(c, dt, b.Draft); err != nil {
 					d.draftFailed("Could not show the new draft", err)
 				}
@@ -343,47 +348,101 @@ func (d *Designer) undoRound() {
 	d.storeDraft(c, dt)
 }
 
+// reopenDraft takes the design back to review, where the draft can be edited. No model
+// runs.
+func (d *Designer) reopenDraft() {
+	c := d.canvas
+	dt := d.draftOf(c)
+	if dt == nil || dt.reopening || !reopens(dt.state) {
+		return
+	}
+	dt.reopening = true
+	d.showDraftBar(c, dt)
+	go func() {
+		err := d.sendClientOrLive().ReopenDraft(context.Background(), dt.id)
+		d.postUI(func() {
+			dt.reopening = false
+			if err != nil {
+				d.draftFailed("The draft is not open for editing", err)
+				d.showDraftBar(c, dt)
+				return
+			}
+			d.lookupDraft(c, dt)
+		})
+	}()
+}
+
+// reopens reports whether a draft in state can be taken back to review without a round.
+func reopens(state string) bool { return state == "handoff" || state == "needs_human" }
+
 func (d *Designer) showDraftBar(c *widgets.Canvas, dt *draftTab) {
 	if d.canvas != c {
 		return
 	}
-	text := "Draft of " + dt.file + " · "
+	d.showLinkWidget("designer-link-undo", dt.before != "" && dt.state == "review" && !dt.saving)
+	d.showLinkWidget("designer-link-reopen", reopens(dt.state) && !dt.reopening)
+	text := ""
 	switch {
 	case dt.stopping:
-		text += "stopping…"
+		text = "Stopping…"
+	case dt.reopening:
+		text = "Opening it for editing…"
 	case dt.state == "designing":
-		d.showLinkBar(text+"the model is working on it", "Stop", func() { d.stopRound(c, dt) })
-		d.showUndoRound(false)
+		d.showLinkBar("The model is working on it", "Stop", func() { d.stopRound(c, dt) })
 		return
 	case dt.state == "needs_human":
-		text += "the round failed, its design says why"
+		text = "The round failed, its design says why"
+	case dt.state == "handoff":
+		text = "Approved, to look at only"
 	case dt.state != "review":
-		text += dt.state + ", to look at only"
+		text = strings.ToUpper(dt.state[:min(1, len(dt.state))]) + dt.state[min(1, len(dt.state)):] + ", to look at only"
 	case dt.saving:
-		text += "saving…"
+		text = "Saving…"
 	case dt.failed != "":
-		text += "not saved"
+		text = "Not saved"
 	case d.tabUnsaved(c):
-		text += "edited, not saved"
+		text = "Edited, not saved"
+	case len(dt.lost) > 0:
+		text = "The round overrode " + lostNames(dt.lost)
 	default:
-		text += "saved"
+		text = "Saved"
 	}
 	d.showLinkBar(text, "Open design", func() { d.OpenDesignTab(dt.id, nil) })
-	d.showUndoRound(dt.before != "" && dt.state == "review" && !dt.saving)
 }
 
-func (d *Designer) showUndoRound(v bool) {
-	if btn, ok := core.FindByID(d, "designer-link-undo").(*inputs.Button); ok && btn.IsVisible() != v {
-		btn.SetVisible(v)
+// lostNames says in words which widgets the lines are about. The design's comments have
+// the lines themselves.
+func lostNames(lines []string) string {
+	var names []string
+	for _, l := range lines {
+		_, l, _ = strings.Cut(l, ": ") // "gone: " or "back: "
+		if _, child, ok := strings.Cut(l, ".AddChild("); ok {
+			l = child
+		}
+		name := l
+		if end := strings.IndexFunc(l, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' }); end >= 0 {
+			name = l[:end]
+		}
+		name = strings.TrimSpace(strings.ReplaceAll(name, "_", " "))
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
 	}
+	switch n := len(names); {
+	case n == 0:
+		return "the page"
+	case n > 3:
+		return strings.Join(names[:3], ", ") + " and " + strconv.Itoa(n-3) + " more"
+	case n > 1:
+		return strings.Join(names[:n-1], ", ") + " and " + names[n-1]
+	}
+	return names[0]
 }
 
-// refreshParts shows the row above the send row: what the canvas shows of a page with
-// dialogs, and the tools to draw notes with while the file can be sent.
+// refreshParts shows the choice of what the canvas shows, for a page with dialogs.
 func (d *Designer) refreshParts() {
-	row, _ := core.FindByID(d, "designer-parts").(*inputs.Container)
 	choice, _ := core.FindByID(d, "designer-parts-choice").(*inputs.ComboBox)
-	if row == nil || choice == nil {
+	if choice == nil {
 		return
 	}
 	var parts []widgets.Part
@@ -405,19 +464,8 @@ func (d *Designer) refreshParts() {
 		choice.Selected = shown
 		choice.SetValue(names[shown])
 	}
-	label := core.FindByID(row, "designer-parts-label")
-	_, tools, _, _ := d.sendRow()
-	show := func(w core.Widget, v bool) {
-		if w != nil && w.Base().IsVisible() != v {
-			w.Base().SetVisible(v)
-		}
-	}
-	show(label, len(parts) > 0)
-	show(choice, len(parts) > 0)
-	if tools != nil {
-		show(tools, d.sendShown)
-	}
-	show(row, len(parts) > 0 || d.sendShown)
+	d.showLinkWidget("designer-parts-choice", len(parts) > 0)
+	d.showLinkRow()
 }
 
 func (d *Designer) partPicked(i int) {

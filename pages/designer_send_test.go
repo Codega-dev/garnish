@@ -36,6 +36,7 @@ type fakeSendClient struct {
 	reviseErr error
 	saveErr   error
 	stops     int
+	reopens   int
 	calls     int
 	ticket    string
 	text      string
@@ -87,6 +88,13 @@ func (f *fakeSendClient) StopDraft(context.Context, string) error {
 	return nil
 }
 
+func (f *fakeSendClient) ReopenDraft(context.Context, string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reopens++
+	return f.saveErr
+}
+
 func sendDesigner(t *testing.T, dir string, fc *fakeLinkClient, sc *fakeSendClient) *Designer {
 	t.Helper()
 	gql.SetProjectDir(dir)
@@ -129,7 +137,7 @@ func TestDesigner_FileTabCanvasOverlaySelectVsPen(t *testing.T) {
 	if d.canvas == nil {
 		t.Fatal("no active canvas")
 	}
-	if _, ok := d.canvasTabs.Stack().PageAt(d.canvasTabs.Active()).(*widgets.Canvas); !ok {
+	if _, ok := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(d.canvasTabs.Active())); !ok {
 		t.Fatal("file tab page is not a *widgets.Canvas")
 	}
 	fn := d.activeFileNotes()
@@ -358,8 +366,8 @@ func TestDesigner_SendButtonCountsNotes(t *testing.T) {
 	fn.SetTicket("d-1", "review", anns)
 	d.refreshFileNotes()
 	_, _, _, btn := d.sendRow()
-	if btn.Text != "Send for a round · 2 notes" {
-		t.Fatalf("button = %q, want Send for a round · 2 notes", btn.Text)
+	if btn.Text != "Send with 2 notes" {
+		t.Fatalf("button = %q, want Send with 2 notes", btn.Text)
 	}
 }
 

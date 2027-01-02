@@ -36,7 +36,7 @@ func (d *Designer) HasUnsavedChanges() bool {
 	}
 	stack := d.canvasTabs.Stack()
 	for i := 0; i < stack.Count(); i++ {
-		if c, _ := stack.PageAt(i).(*widgets.Canvas); c != nil && c.IsDirty() {
+		if c, _ := widgets.CanvasIn(stack.PageAt(i)); c != nil && c.IsDirty() {
 			return true
 		}
 	}
@@ -79,7 +79,7 @@ func (d *Designer) DirtyCanvasLabels() []string {
 	}
 	stack := d.canvasTabs.Stack()
 	for i := 0; i < stack.Count(); i++ {
-		if c, _ := stack.PageAt(i).(*widgets.Canvas); c != nil && c.IsDirty() {
+		if c, _ := widgets.CanvasIn(stack.PageAt(i)); c != nil && c.IsDirty() {
 			out = append(out, canvasTabLabel(c.Path))
 		}
 	}
@@ -102,7 +102,7 @@ func (d *Designer) saveCanvasAt(idx int) error {
 	if d.canvasTabs == nil {
 		return errors.New("no canvas tabs")
 	}
-	c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas)
+	c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(idx))
 	if c == nil {
 		return errors.New("no canvas at tab")
 	}

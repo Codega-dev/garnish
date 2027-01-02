@@ -5662,6 +5662,37 @@ var WidgetRegistry = map[string]TypeSchema{
 			},
 		},
 	},
+	"*inputs.FitWidth": {
+		TypeName: "*inputs.FitWidth",
+		ConfigFields: []Field{
+			{Name: "Content", GoType: "core.Widget",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(core.Widget)
+					if !ok {
+						return false
+					}
+					w.(*inputs.FitWidth).SetContent(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*inputs.FitWidth).Content() },
+				Set:          func(w core.Widget, v any) { w.(*inputs.FitWidth).SetContent(v.(core.Widget)) },
+				MethodBacked: true,
+			},
+			{Name: "ContentWidth", GoType: "int",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(int)
+					if !ok {
+						return false
+					}
+					w.(*inputs.FitWidth).SetContentWidth(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*inputs.FitWidth).ContentWidth() },
+				Set:          func(w core.Widget, v any) { w.(*inputs.FitWidth).SetContentWidth(v.(int)) },
+				MethodBacked: true,
+			},
+		},
+	},
 	"*inputs.FontPicker": {
 		TypeName: "*inputs.FontPicker",
 		ConfigFields: []Field{
@@ -9321,6 +9352,7 @@ var Constructors = map[string]func(id string) core.Widget{
 	"*inputs.ExpressionBar":              func(id string) core.Widget { return inputs.NewExpressionBar(id, nil, predicate.Node{}) },
 	"*inputs.FAB":                        func(id string) core.Widget { return inputs.NewFAB(id, "") },
 	"*inputs.FilterEditor":               func(id string) core.Widget { return inputs.NewFilterEditor(id, nil, nil, inputs.ColumnFilter{}) },
+	"*inputs.FitWidth":                   func(id string) core.Widget { return inputs.NewFitWidth(id) },
 	"*inputs.FontPicker":                 func(id string) core.Widget { return inputs.NewFontPicker(id) },
 	"*inputs.GanttBar":                   func(id string) core.Widget { return inputs.NewGanttBar(id, nil) },
 	"*inputs.GradientEditor":             func(id string) core.Widget { return inputs.NewGradientEditor(id) },
@@ -9431,6 +9463,7 @@ var CtorExtraArgs = map[string]string{
 	"*inputs.ExpressionBar":              "nil, predicate.Node{}",
 	"*inputs.FAB":                        "\"\"",
 	"*inputs.FilterEditor":               "nil, nil, inputs.ColumnFilter{}",
+	"*inputs.FitWidth":                   "",
 	"*inputs.FontPicker":                 "",
 	"*inputs.GanttBar":                   "nil",
 	"*inputs.GradientEditor":             "",

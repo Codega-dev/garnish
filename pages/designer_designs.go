@@ -212,6 +212,11 @@ func (d *Designer) noteActivated(row cards.NoteRow) {
 		return
 	}
 	if fn := d.activeFileNotes(); fn != nil {
+		if node := fn.NoteNode(row.Mark); node != "" && d.canvas != nil {
+			d.canvas.ShowNode(node)
+			d.refreshParts()
+			fn.Update() // its mark shows with it
+		}
 		fn.ShowNote(row.Mark)
 	}
 }

@@ -326,7 +326,7 @@ func (d *Designer) projectSwitchSave() {
 		return
 	}
 	for i := d.canvasTabs.Stack().Count() - 1; i >= 0; i-- {
-		if c, _ := d.canvasTabs.Stack().PageAt(i).(*widgets.Canvas); c == nil || !d.tabUnsaved(c) {
+		if c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(i)); c == nil || !d.tabUnsaved(c) {
 			continue
 		}
 		if err := d.saveCanvasAt(i); err != nil {
@@ -334,7 +334,7 @@ func (d *Designer) projectSwitchSave() {
 				body.SetText("Save failed: " + err.Error())
 			}
 			topic := "save"
-			if c, ok := d.canvasTabs.Stack().PageAt(i).(*widgets.Canvas); ok && c.Path != "" {
+			if c, ok := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(i)); ok && c.Path != "" {
 				topic = saveTopic + c.Path
 			}
 			d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Error, Text: "Save failed: " + err.Error()})

@@ -29,7 +29,7 @@ func TestDesigner_ExplorerRenameUpdatesTab(t *testing.T) {
 	}
 	d.handleExplorerFileRenamed(files.FileRenamedEvent{OldPath: a, NewPath: newPath})
 
-	c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas)
+	c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(idx))
 	if c == nil || c.Path != newPath {
 		t.Fatalf("tab canvas Path = %q, want %q", canvasPathOrEmpty(c), newPath)
 	}
@@ -57,7 +57,7 @@ func TestDesigner_ExplorerRenameIgnoresUnrelatedTabs(t *testing.T) {
 	}
 	d.handleExplorerFileRenamed(files.FileRenamedEvent{OldPath: a, NewPath: newA})
 
-	c, _ := d.canvasTabs.Stack().PageAt(bIdx).(*widgets.Canvas)
+	c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(bIdx))
 	if c == nil || c.Path != b {
 		t.Fatalf("unrelated tab moved: Path = %q, want %q", canvasPathOrEmpty(c), b)
 	}
@@ -65,7 +65,7 @@ func TestDesigner_ExplorerRenameIgnoresUnrelatedTabs(t *testing.T) {
 		t.Errorf("unrelated tab relabelled: got %q", got)
 	}
 	// The boot untitled tab (index 0) must keep its empty path.
-	if u, _ := d.canvasTabs.Stack().PageAt(0).(*widgets.Canvas); u != nil && u.Path != "" {
+	if u, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(0)); u != nil && u.Path != "" {
 		t.Errorf("untitled tab gained a path: %q", u.Path)
 	}
 }
@@ -92,7 +92,7 @@ func TestDesigner_ExplorerDirRenameUpdatesNestedTabs(t *testing.T) {
 	d.handleExplorerFileRenamed(files.FileRenamedEvent{OldPath: sub, NewPath: newSub, IsDir: true})
 
 	want := filepath.Join(newSub, "a.garnish")
-	c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas)
+	c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(idx))
 	if c == nil || c.Path != want {
 		t.Fatalf("nested tab Path = %q, want %q", canvasPathOrEmpty(c), want)
 	}
@@ -118,7 +118,7 @@ func TestDesigner_RenameCanvasFileMovesFileAndTab(t *testing.T) {
 	if _, err := os.Stat(a); !os.IsNotExist(err) {
 		t.Fatalf("old path still on disk: %q", a)
 	}
-	c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas)
+	c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(idx))
 	if c == nil || c.Path != want {
 		t.Fatalf("tab canvas Path = %q, want %q", canvasPathOrEmpty(c), want)
 	}
@@ -140,7 +140,7 @@ func TestDesigner_RenameCanvasFileRejectsCollision(t *testing.T) {
 
 	d.renameCanvasFile(idx, "taken.garnish")
 
-	c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas)
+	c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(idx))
 	if c == nil || c.Path != a {
 		t.Fatalf("colliding rename moved the tab: Path = %q, want %q", canvasPathOrEmpty(c), a)
 	}

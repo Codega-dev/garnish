@@ -71,6 +71,7 @@ type AnnotationRecord struct {
 	Points    []inputs.Point
 	WidgetIDs []string
 	Resolved  bool
+	at        attachment
 }
 
 // NoteRow is one open note as the Notes tab lists it: the comment id, the
@@ -152,10 +153,11 @@ func encodeStroke(tool string, mark int, points any) string {
 // decodeStroke reads an anchor's stroke column back into tool, mark and
 // points; an unparseable column reads as no stroke.
 func decodeStroke(stroke string) (tool inputs.OverlayTool, mark int, pts []inputs.Point) {
-	head, path, ok := strings.Cut(stroke, ";")
+	line, _, ok := cutStroke(stroke)
 	if !ok {
 		return inputs.ToolPen, 0, nil
 	}
+	head, path, _ := strings.Cut(line, ";")
 	name, markText, _ := strings.Cut(head, ":")
 	tool = parseAnnotationTool(name)
 	mark, _ = strconv.Atoi(strings.TrimSpace(markText))
@@ -191,6 +193,8 @@ func ParseAnnotations(anns []pagedesign.Annotation) []AnnotationRecord {
 			}
 			if stroke, _ := scope["stroke"].(string); stroke != "" {
 				rec.Tool, rec.Mark, rec.Points = decodeStroke(stroke)
+				_, at, _ := cutStroke(stroke)
+				rec.at = parseAttachment(at)
 			}
 		}
 		switch ids := anchor["widget_ids"].(type) {
@@ -460,7 +464,8 @@ func anchorInput(groupID, commentID string, anchor map[string]any) map[string]an
 	}
 	if stroke, ok := anchor["stroke"].(map[string]any); ok {
 		tool, _ := stroke["tool"].(string)
-		in["stroke"] = encodeStroke(tool, mark, stroke["points"])
+		at, _ := stroke["at"].(attachment)
+		in["stroke"] = encodeStroke(tool, mark, stroke["points"]) + at.String()
 	}
 	if ids, _ := anchor["widget_ids"].([]string); len(ids) > 0 {
 		in["widgetIds"] = strings.Join(ids, " ")
@@ -517,22 +522,35 @@ func (v *annotator) mountOverlayLocked() {
 // picked board or alternative: its open stored notes (less those being
 // removed) plus its marks not stored yet.
 func (v *annotator) restoreOverlayStrokesLocked() {
-	if v.overlay == nil {
-		return
+	if v.overlay != nil {
+		v.overlay.SetStrokes(v.overlayStrokesLocked())
 	}
+}
+
+func (v *annotator) overlayStrokesLocked() []inputs.Stroke {
+	places, cr := v.placesLocked(), v.overlay.ContentRect()
 	var strokes []inputs.Stroke
-	for _, s := range StrokesForAlt(v.annotations, v.picked) {
-		if rec := v.recordByMarkLocked(s.Mark); rec != nil && v.removing[rec.ID] {
-			continue
+	add := func(s inputs.Stroke, at attachment) {
+		if pts, ok := at.place(s.Points, cr, places); ok {
+			s.Points = pts
+			strokes = append(strokes, s)
 		}
-		strokes = append(strokes, s)
+	}
+	for _, s := range StrokesForAlt(v.annotations, v.picked) {
+		rec := v.recordByMarkLocked(s.Mark)
+		switch {
+		case rec == nil:
+			add(s, attachment{})
+		case !v.removing[rec.ID]:
+			add(s, rec.at)
+		}
 	}
 	for _, p := range v.strokes {
 		if p.scope.Alt == v.picked {
-			strokes = append(strokes, p.stroke)
+			add(p.stroke, p.at)
 		}
 	}
-	v.overlay.SetStrokes(strokes)
+	return strokes
 }
 
 // recordByMarkLocked returns the open record with mark on the picked board
@@ -586,8 +604,12 @@ func (v *annotator) onStrokeCommitted(s inputs.Stroke) {
 		v.restoreOverlayStrokesLocked()
 		return
 	}
+	if v.pendingIndexLocked(s.Mark) >= 0 || v.recordByMarkLocked(s.Mark) != nil {
+		s.Mark = v.nextMarkLocked() // the overlay does not know the marks that do not show
+	}
 	ids := v.strokeWidgets(s.Tool, s.Points)
-	v.strokes = append(v.strokes, pendingStroke{stroke: s, widgetIDs: ids, scope: v.strokeScope(ids)})
+	at := attach(s, v.overlay.ContentRect(), v.placesLocked())
+	v.strokes = append(v.strokes, pendingStroke{stroke: s, widgetIDs: ids, scope: v.strokeScope(ids), at: at})
 	v.restoreOverlayStrokesLocked()
 	v.postNoteLocked(&openNote{mark: s.Mark, fresh: true, ticket: v.ticketID}, "")
 }

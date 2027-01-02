@@ -817,7 +817,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 	stack := d.canvasTabs.Stack()
 	if path != "" {
 		for i := 0; i < stack.Count(); i++ {
-			if c, ok := stack.PageAt(i).(*widgets.Canvas); ok && c.Path == path {
+			if c, ok := widgets.CanvasIn(stack.PageAt(i)); ok && c.Path == path {
 				d.statusChanged.Publish(notify.Note{Topic: openTopic + path, Kind: notify.Info})
 				d.canvasTabs.Select(i)
 				d.raise()
@@ -922,7 +922,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 		}
 		return cellFieldOptions(cols, schemaFields)
 	}
-	d.addCanvasTab(canvasTabLabel(path), c)
+	d.addCanvasTab(canvasTabLabel(path), widgets.NewCanvasFrame(c, d.pageWidth(path)))
 	dot := inputs.NewBadge(d.canvasTabs.ID() + "_dirty_" + strconv.Itoa(idx))
 	dot.SetDot()
 	dot.SetColor(theme.Active().Tokens.Primary)
@@ -953,6 +953,15 @@ func canvasTabLabel(path string) string {
 	return filepath.Base(path)
 }
 
+// pageWidth is the width that the file at path is drawn for: that of a window for a page,
+// which is also what the picture of its draft has, and none for a card or a widget.
+func (d *Designer) pageWidth(path string) int {
+	if _, file, ok := d.linkTarget(path); ok && linkKind(file) == "page" {
+		return 1200
+	}
+	return 0
+}
+
 // activateCanvasTab is the SubscribeTabChanged hook. Updates d.canvas and
 // publishes activeDocChanged so listeners (typically MainPage's UML
 // binder) can sync to the active doc.
@@ -960,7 +969,7 @@ func (d *Designer) activateCanvasTab(idx int) {
 	if d.canvasTabs == nil {
 		return
 	}
-	c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas)
+	c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(idx))
 	if c == nil {
 		d.canvas = nil
 		d.activeDocChanged.Publish(ActiveDocEvent{})
@@ -969,6 +978,9 @@ func (d *Designer) activateCanvasTab(idx int) {
 		return
 	}
 	d.canvas = c
+	if f, ok := d.canvasTabs.Stack().PageAt(idx).(*widgets.CanvasFrame); ok {
+		f.SetContentWidth(d.pageWidth(c.Path)) // a tab gets its path when it is first saved
+	}
 	d.frontVariants()
 	d.activeDocChanged.Publish(ActiveDocEvent{Doc: c.Doc(), Path: c.Path})
 	if _, _, ok := d.linkTarget(c.Path); ok {
@@ -1215,7 +1227,7 @@ func (d *Designer) closeCanvasTab(idx int) {
 	if d.canvasTabs == nil {
 		return
 	}
-	if c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); c != nil && d.closeLoses(c) {
+	if c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(idx)); c != nil && d.closeLoses(c) {
 		d.confirmCloseCanvasTab(c)
 		return
 	}
@@ -1247,7 +1259,7 @@ func (d *Designer) removeCanvasTab(idx int) {
 	if d.canvasTabs == nil {
 		return
 	}
-	if c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); c != nil {
+	if c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(idx)); c != nil {
 		if d.tabs != nil {
 			d.tabs.closed(c)
 		}
@@ -1291,7 +1303,7 @@ func (d *Designer) refreshCanvasDirtyTab(idx int) {
 	if d.canvasTabs == nil {
 		return
 	}
-	c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas)
+	c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(idx))
 	if c == nil {
 		return
 	}

@@ -6,6 +6,7 @@ import (
 
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/samplerows"
+	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -138,6 +139,27 @@ func (c *Canvas) showPartOf(id string) {
 		c.applyPart()
 		c.relayout()
 	}
+}
+
+// ShowNode brings the part with the node into view.
+func (c *Canvas) ShowNode(id string) {
+	if id != "" && c.FindCanvasNode(id) != nil {
+		c.showPartOf(id)
+		c.Repaint()
+	}
+}
+
+// Places are the document's nodes and where they are on the canvas, for the notes that
+// are about them.
+func (c *Canvas) Places() []cards.NodePlace {
+	out := make([]cards.NodePlace, 0, len(c.nodes))
+	for _, cn := range c.nodes {
+		out = append(out, cards.NodePlace{
+			ID: cn.NodeID, Rect: cn.Bounds(),
+			Shown: c.partOf(cn.NodeID) == c.shownPart && c.nodeReachable(cn),
+		})
+	}
+	return out
 }
 
 // SetLocked makes the page one to look at: nothing on it can be selected or changed, which

@@ -293,7 +293,7 @@ func (d *Designer) eachCanvas(fn func(i int, c *widgets.Canvas)) {
 		return
 	}
 	for i := d.canvasTabs.Stack().Count() - 1; i >= 0; i-- {
-		if c, _ := d.canvasTabs.Stack().PageAt(i).(*widgets.Canvas); c != nil {
+		if c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(i)); c != nil {
 			fn(i, c)
 		}
 	}

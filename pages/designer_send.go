@@ -22,6 +22,7 @@ type sendClient interface {
 	Revise(ctx context.Context, ticketID, text, picked string) (string, error)
 	SaveDraft(ctx context.Context, ticketID, from, source string) error
 	StopDraft(ctx context.Context, ticketID string) error
+	ReopenDraft(ctx context.Context, ticketID string) error
 }
 
 type liveSendClient struct{}
@@ -44,6 +45,10 @@ func (liveSendClient) StopDraft(ctx context.Context, ticketID string) error {
 	return designs.New(gql.ClientFromAppSettings()).StopDraft(ctx, ticketID)
 }
 
+func (liveSendClient) ReopenDraft(ctx context.Context, ticketID string) error {
+	return designs.New(gql.ClientFromAppSettings()).ReopenDraft(ctx, ticketID)
+}
+
 func (d *Designer) sendClientOrLive() sendClient {
 	if d.sendClient != nil {
 		return d.sendClient
@@ -56,7 +61,7 @@ func (d *Designer) sendRow() (*inputs.Container, *inputs.ButtonGroup, *inputs.Te
 	if row == nil {
 		return nil, nil, nil, nil
 	}
-	tools, _ := core.FindByID(d, "designer-tools").(*inputs.ButtonGroup)
+	tools, _ := core.FindByID(row, "designer-tools").(*inputs.ButtonGroup)
 	text, _ := core.FindByID(row, "designer-send-text").(*inputs.TextInput)
 	btn, _ := core.FindByID(row, "designer-send-btn").(*inputs.Button)
 	return row, tools, text, btn
@@ -105,9 +110,12 @@ func (d *Designer) refreshSendButton() {
 	if fn := d.activeFileNotes(); fn != nil {
 		n = len(fn.OpenNotes())
 	}
-	if n > 0 {
-		btn.SetText("Send for a round · " + strconv.Itoa(n) + " notes")
-	} else {
+	switch {
+	case n > 1:
+		btn.SetText("Send with " + strconv.Itoa(n) + " notes")
+	case n == 1:
+		btn.SetText("Send with 1 note")
+	default:
 		btn.SetText("Send for a round")
 	}
 }
@@ -184,6 +192,7 @@ func (d *Designer) ensureFileNotes() *cards.FileNotes {
 	}
 	fn := cards.NewFileNotes(file, d.canvas.Overlay())
 	fn.SetPoster(cards.LiveAnnotationPoster())
+	fn.SetPlaces(d.canvas.Places)
 	fn.SetOnNotesChanged(func() {
 		d.postUI(func() {
 			d.refreshFileNotes()
