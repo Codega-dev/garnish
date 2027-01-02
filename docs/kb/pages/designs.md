@@ -7,9 +7,6 @@ New design tab. There is no Designs rail destination. The design view is
 the same compiled `cards.DesignTicketPanel` the [Tickets page](tickets.md)
 hosts for kind `designs`, so a design opens identically from either page.
 
-<!-- Repo-side source for the server page garnish/pages/designs.md.
-     Edit HERE and push with kbupload. -->
-
 ## In the Designer
 
 - **List (left)** — the `cards.DesignsList` card in the left pane's

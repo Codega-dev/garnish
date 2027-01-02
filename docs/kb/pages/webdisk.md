@@ -4,9 +4,6 @@
 With it `os.ReadFile`, `os.Rename`, `filepath.WalkDir` and the rest work in a page, so
 code that reads and writes a [project](project.md) is the same as on the desktop.
 
-<!-- Repo-side source for the server page garnish/pages/webdisk.md.
-     Edit HERE and push with kbupload. -->
-
 ## The folders
 
 | Folder | Holds | Kept |

@@ -197,7 +197,12 @@ type Designer struct {
 	linkState    string
 	linkPath     string
 	linkNextPoll time.Time
-	linkShown    bool
+	// drafts are the drafts of designs that are open, by the path of the
+	// copy that their tab edits.
+	drafts map[string]*draftTab
+	// partNames are what designer-parts-choice offers.
+	partNames string
+	linkShown bool
 	// linkDesignID is the design id the bar last looked up for the
 	// active design tab, so a repeated bundle load re-checks it.
 	linkDesignID string

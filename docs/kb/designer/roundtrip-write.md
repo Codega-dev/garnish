@@ -7,9 +7,6 @@ something the file's author wrote. Then it refuses: it prints
 exits 3. There is deliberately no `--force` flag: a rewrite that loses
 content is a reader or emitter bug to fix, not an operation to allow.
 
-<!-- Repo-side source for the server page garnish/designer/roundtrip-write.md.
-     Edit HERE and push with kbupload. -->
-
 ## What counts as loss
 
 Before writing, `-w` runs the same lossless comparison the

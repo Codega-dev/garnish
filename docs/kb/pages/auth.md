@@ -8,9 +8,6 @@ browser, omni mints a per-user API key, and the app stores it as
 `apiKey` in the app settings. No login form is built here; the flow
 routes through the existing SSO pages (`pages/auth.go`).
 
-<!-- Repo-side source for the server page garnish/pages/auth.md.
-     Edit HERE and push with kbupload. -->
-
 ## Data traffic is per-user, never operator
 
 The SSO-minted per-user key is the only credential garnish sends to omni:

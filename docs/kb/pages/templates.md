@@ -7,9 +7,6 @@ template picker, a tree of the selected template's epic/ticket hierarchy, and
 a detail form for the selected seed ticket. Saving writes the seed file;
 instantiate creates live tickets on the server.
 
-<!-- Repo-side source for the server page garnish/pages/templates.md.
-     Edit HERE and push with kbupload. -->
-
 ## What the user can do
 
 - Pick a template from `templates-picker` (`selectTemplate`, `openSlug`);

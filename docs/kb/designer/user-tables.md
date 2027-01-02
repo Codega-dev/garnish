@@ -7,9 +7,6 @@ adding a column is one click; omni's schema is data and hot-reloads, so the
 Table header offers the same one click where the author is already looking
 at their data.
 
-<!-- Repo-side source for the server page garnish/designer/user-tables.md.
-     Edit HERE and push with kbupload. -->
-
 ## Where the actions appear
 
 The three column actions appear only when the Table's Dataset is a server

@@ -94,29 +94,10 @@ the ticket store and requirement trees.
 If the answer is not here, search the KBs via omni's `search_find`
 before asking a person. File gaps as tickets; do not guess.
 
-## Where the kb goes when uploaded
+## Where the kb is read
 
-`cmd/kbupload` (`kbupload -root <sourceDir>` and `kbupload -root
-<sourceDir> -list-stale`, i.e. `kbupload -root <sourceDir> [-list-stale]`)
-uploads a source tree into the wiki Files store
-and overwrites pages that already exist at the same destination. It does not
-delete: a page removed or renamed locally stays on the server until removed
-there. `kbupload -root <sourceDir> -list-stale` only prints server pages
-under the repository's folder that have no local file, so a person can see
-what would need removing; it changes nothing on the server. The wiki folder
-is named after the repository: the last part of the module path in that
-repository's go.mod, worked out by the tool and not given as an option. Two
-repositories therefore never write the same wiki path. The mapping, stated
-once here:
-
-| repo | source dir | wiki folder |
-|---|---|---|
-| garnish | `docs/kb/pages` | `/garnish/pages` |
-| garnish | `docs/kb/designer` | `/garnish/designer` |
-| mci | `docs/kb` | `/mci` (e.g. `go run ../garnish/cmd/kbupload -root ../mci/docs/kb`) |
-| glimmer | `docs/kb` | `/glimmer` |
-| omni | `docs/kb` | the last part of omni's module path (`/omni` if that path ends in omni) |
-
-Edit the repo-side markdown and push with `kbupload`; never edit the
-server copy directly. The per-page `<!-- Repo-side source ... -->`
-comments say 'push with kbupload'.
+Each repository's `docs/kb` is the only copy of its pages: edit them there and
+commit them with the code. mci's `context_get` reads them from the checkout,
+as `<repo>/<path under docs/kb>`;
+the repo may be left out when only one has the page. Nothing is uploaded to a
+server.

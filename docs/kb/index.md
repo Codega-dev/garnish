@@ -12,10 +12,8 @@ knowledge base; the server and plugin contracts live in omni's and mci's.
 Each page here is a context file — the assumptions that travel with the
 topic, pitched at what-and-why so a refactor doesn't invalidate it.
 
-Every page is the repo-side source for its server copy: edit here and
-push with `kbupload -root docs/kb/pages` to `/garnish/pages`; uploading
-overwrites pages of the same name and deletes nothing. See
-[garnish.md](garnish.md)'s "Where the kb goes when uploaded".
+The pages are read from the repository: edit them here. See
+[garnish.md](garnish.md)'s "Where the kb is read".
 
 ## Orientation
 

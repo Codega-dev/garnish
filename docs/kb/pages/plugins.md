@@ -29,9 +29,6 @@ The roster has no header strip, so its filter bar sits directly above the
 rows; the Tree rules the two apart with a line a step stronger than the
 row dividers.
 
-<!-- Repo-side source for the server page garnish/pages/plugins.md.
-     Edit HERE and push with kbupload. -->
-
 ## Verdict and switch
 
 A plugin is attached only when it is both approved and enabled. The roster

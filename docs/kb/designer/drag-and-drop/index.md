@@ -45,9 +45,8 @@ remain — they're functional but unpainted.
   (run with `go run -tags shots ./cmd/widget-shots …` — shot fixtures build
   only under the `shots` tag).
 
-Both write their PNGs into `docs/kb/designer/drag-and-drop/index.assets/` here, so the wiki copy is the single
-source of truth — regenerate after any change to the drop logic and re-run
-`kbupload` to push.
+Both write their PNGs into `docs/kb/designer/drag-and-drop/index.assets/`
+here. Regenerate them after any change to the drop logic and commit them.
 
 ## Gates
 

@@ -10,9 +10,6 @@ ambient ticket selection and actor at fire time — so one verb serves menus,
 shortcuts, palette picks, layouts and agent turns without argument
 plumbing.
 
-<!-- Repo-side source for the server page garnish/pages/commands.md.
-     Edit HERE and push with kbupload. -->
-
 ## Declare, scope, enabled, bind
 
 Verbs are declared once (`Declare` with id + label; a second declaration

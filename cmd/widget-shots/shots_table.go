@@ -461,8 +461,8 @@ func shotTable() []shot {
 	)
 
 	// Route the drag-and-drop scenes into the DnD wiki section's asset folder
-	// (relative to outDir=docs/shots) so the wiki copy is the single source of
-	// truth and kbupload pushes them — same idea as cmd/dnd-region-shots.
+	// (relative to outDir=docs/shots), where the pages embed them — same idea
+	// as cmd/dnd-region-shots.
 	const dndAssetsRel = "../kb/designer/drag-and-drop/index.assets"
 	for i := range shots {
 		if strings.HasPrefix(shots[i].name, "garnish-dnd-") {

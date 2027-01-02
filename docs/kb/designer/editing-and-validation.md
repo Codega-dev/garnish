@@ -5,9 +5,6 @@ bad input: the column **Editing card** and the inspector's **Validation**
 block. Both write props the `.glimmer.go` file round-trips as plain struct
 literals and setter calls, so nothing here is designer-only.
 
-<!-- Repo-side source for the server page garnish/designer/editing-and-validation.md.
-     Edit HERE and push with kbupload. -->
-
 ## The Editing card
 
 A column is editable if and only if it declares an `Editor`

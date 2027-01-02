@@ -849,6 +849,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 		d.refreshInspector()
 		d.ensureSchemaColumnHooks()
 		d.refreshCanvasDirtyTab(idx)
+		d.refreshParts()
 		// The Theme page's tiles get their live colors / labels from
 		// PreviewThemePage, seeded once when the tab opens. A structural edit
 		// (move, duplicate, undo/redo) rebuilds the canvas tree from the doc via
@@ -1254,6 +1255,7 @@ func (d *Designer) removeCanvasTab(idx int) {
 			fn.Clear()
 			delete(d.fileNotes, c)
 		}
+		d.draftClosed(c)
 	}
 	if panel, ok := d.canvasTabs.Stack().PageAt(idx).(*cards.DesignTicketPanel); ok && panel != nil {
 		for id, p := range d.designTabs {
@@ -1296,6 +1298,9 @@ func (d *Designer) refreshCanvasDirtyTab(idx int) {
 	if b := d.canvasTabs.TabBadge(idx); b != nil {
 		b.SetVisible(d.tabUnsaved(c))
 		d.canvasTabs.Repaint()
+	}
+	if dt := d.draftOf(c); dt != nil {
+		d.showDraftBar(c, dt)
 	}
 }
 
@@ -1716,6 +1721,7 @@ func (d *Designer) populateConnector(slot core.Widget) {
 }
 
 func (d *Designer) onCanvasSelect(id string) {
+	d.refreshParts() // a dialog comes into view with what is selected in it
 	d.refreshInspector()
 	d.ensureSchemaColumnHooks()
 	d.refreshConnector(id)

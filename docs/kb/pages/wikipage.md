@@ -5,9 +5,6 @@ explorer and editor tabs ([docpage](docpage.md) on `app/wikifs`), and a bar for
 the draft being edited. An application imports it without the designer. garnish
 mounts it as its [Wiki page](wiki.md).
 
-<!-- Repo-side source for the server page garnish/pages/wikipage.md.
-     Edit HERE and push with kbupload. -->
-
 ## Using it
 
 ```go

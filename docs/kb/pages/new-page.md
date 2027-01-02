@@ -5,9 +5,6 @@ creating a `.glimmer.go` page: a grid of starting points (Blank, Blank
 dialog, curated page templates) with a search box that ranks the registry,
 plus a Generate flow that files the description as a Task.
 
-<!-- Repo-side source for the server page garnish/pages/new-page.md.
-     Edit HERE and push with kbupload. -->
-
 ## Every model call is server-side
 
 The dialog never dials a model. Both of its model turns go through mci

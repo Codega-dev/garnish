@@ -19,6 +19,10 @@ const (
 	HandlerRevise  = "mci.design.revise"
 	HandlerApprove = "mci.design.approve"
 	HandlerFile    = "mci.design.file"
+	// HandlerSaveDraft stores a draft that a person edited.
+	HandlerSaveDraft = "mci.design.draft.save"
+	// HandlerStopDraft ends a running draft round.
+	HandlerStopDraft = "mci.design.draft.stop"
 )
 
 // Kinds a design can be filed as.
@@ -104,6 +108,11 @@ type Bundle struct {
 	// BriefChanged reports that the brief differs from the one the last
 	// round ran with: the next Revise sends it, even with no text.
 	BriefChanged bool
+	// Draft is the draft's file, "" when the design has none; DraftSamples are
+	// its sample rows, and DraftBefore is the draft as the last round found it.
+	Draft        string
+	DraftSamples json.RawMessage
+	DraftBefore  string
 }
 
 // BoardByID returns the board with id, or nil.
@@ -150,6 +159,9 @@ type wireBundle struct {
 	Picked        string                  `json:"picked"`
 	Running       *Running                `json:"running"`
 	BriefChanged  bool                    `json:"brief_changed"`
+	Draft         string                  `json:"draft"`
+	DraftSamples  json.RawMessage         `json:"draft_samples"`
+	DraftBefore   string                  `json:"draft_before"`
 }
 
 func (c *Client) call(ctx context.Context, handler string, body any) (json.RawMessage, error) {
@@ -197,7 +209,7 @@ func DecodeBundle(raw json.RawMessage) (Bundle, error) {
 		Questions: Lines(w.Questions), Decisions: Lines(w.Decisions), Gaps: Lines(w.Gaps),
 		Exports: Lines(w.Exports), Annotations: w.Annotations, Description: w.Description,
 		ChangeRequest: w.ChangeRequest, Picked: w.Picked, Running: w.Running,
-		BriefChanged: w.BriefChanged,
+		BriefChanged: w.BriefChanged, Draft: w.Draft, DraftSamples: w.DraftSamples, DraftBefore: w.DraftBefore,
 	}
 	for _, wb := range w.Boards {
 		bd := Board{ID: wb.ID, Title: wb.Title, W: wb.W, H: wb.H, Reason: wb.Reason}
@@ -240,6 +252,27 @@ func (c *Client) ReviseFile(ctx context.Context, ticketID, text, source string, 
 	return c.stateReply(ctx, HandlerRevise, body)
 }
 
+// SaveDraft makes source the draft of a design in review: mci.design.draft.save. from is
+// the draft that the person started from; it is refused when the stored one is another by
+// now, and when source does not open and draw.
+func (c *Client) SaveDraft(ctx context.Context, ticketID, from, source string) error {
+	raw, err := c.call(ctx, HandlerSaveDraft, map[string]any{"ticketId": ticketID, "from": from, "source": source})
+	if err != nil {
+		return err
+	}
+	return envelope(raw, HandlerSaveDraft)
+}
+
+// StopDraft ends the running draft round: mci.design.draft.stop. The design goes back to
+// review with the draft and the notes as they were.
+func (c *Client) StopDraft(ctx context.Context, ticketID string) error {
+	raw, err := c.call(ctx, HandlerStopDraft, map[string]any{"ticketId": ticketID})
+	if err != nil {
+		return err
+	}
+	return envelope(raw, HandlerStopDraft)
+}
+
 // Approve takes the Approve edge: mci.design.approve. It returns the
 // ticket's new state.
 func (c *Client) Approve(ctx context.Context, ticketID string) (string, error) {
@@ -280,23 +313,29 @@ func (c *Client) File(ctx context.Context, req FileRequest) (ticketID string, er
 
 // FileDesign is one Designs ticket as the file link bar reads it.
 type FileDesign struct {
-	ID        string
-	Name      string
-	Kind      string
-	State     string
-	Repo      string
-	File      string
+	ID    string
+	Name  string
+	Kind  string
+	State string
+	Repo  string
+	File  string
+	// Executor is what draws its rounds: ExecutorDraft for a glimmer file.
+	Executor  string
 	UpdatedAt time.Time
 }
 
-const QueryForFile = `query($repo:String!, $file:String!){ designs(filter:{repo:{_eq:$repo}, file:{_eq:$file}}, orderBy:[{field:UPDATED_AT, direction:DESC}]) { id name designKind repo file updatedAt state { name } } }`
+// ExecutorDraft is the executor of a design whose rounds are drafts of its file.
+const ExecutorDraft = "draft"
 
-const QueryByID = `query($id:ID!){ designs(filter:{id:{_eq:$id}}) { id name designKind repo file updatedAt state { name } } }`
+const QueryForFile = `query($repo:String!, $file:String!){ designs(filter:{repo:{_eq:$repo}, file:{_eq:$file}}, orderBy:[{field:UPDATED_AT, direction:DESC}]) { id name designKind executor repo file updatedAt state { name } } }`
+
+const QueryByID = `query($id:ID!){ designs(filter:{id:{_eq:$id}}) { id name designKind executor repo file updatedAt state { name } } }`
 
 type fileDesignRow struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Kind      string `json:"designKind"`
+	Executor  string `json:"executor"`
 	Repo      string `json:"repo"`
 	File      string `json:"file"`
 	UpdatedAt string `json:"updatedAt"`
@@ -314,7 +353,7 @@ func decodeFileDesigns(raw json.RawMessage, key string) ([]FileDesign, error) {
 	}
 	out := make([]FileDesign, 0, len(resp.Designs))
 	for _, r := range resp.Designs {
-		d := FileDesign{ID: r.ID, Name: r.Name, Kind: r.Kind, Repo: r.Repo, File: r.File}
+		d := FileDesign{ID: r.ID, Name: r.Name, Kind: r.Kind, Executor: r.Executor, Repo: r.Repo, File: r.File}
 		if r.State != nil {
 			d.State = r.State.Name
 		}

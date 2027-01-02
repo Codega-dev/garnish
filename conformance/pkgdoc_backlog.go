@@ -94,7 +94,6 @@ var cmdInvariantBacklog = map[string]string{
 	"cmd/glimmer-augment":   "pre-existing: no package or main-function invariant yet; write the invariant and delete the entry",
 	"cmd/glimmer-roundtrip": "pre-existing: no package or main-function invariant yet; write the invariant and delete the entry",
 	"cmd/glimmerize":        "pre-existing: no package or main-function invariant yet; write the invariant and delete the entry",
-	"cmd/kbupload":          "pre-existing: no package or main-function invariant yet; write the invariant and delete the entry",
 	"cmd/moeeval":           "pre-existing: no package or main-function invariant yet; write the invariant and delete the entry",
 	"cmd/page-render":       "pre-existing: no package or main-function invariant yet; write the invariant and delete the entry",
 	"cmd/print-pdf":         "pre-existing: no package or main-function invariant yet; write the invariant and delete the entry",

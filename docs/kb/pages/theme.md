@@ -7,9 +7,6 @@ a stable id, so the designer can arrange the page while `populate` wires each
 control to `app/themestate`. Edits preview live and persist through the theme
 store.
 
-<!-- Repo-side source for the server page garnish/pages/theme.md.
-     Edit HERE and push with kbupload. -->
-
 ## What the user can do
 
 - Edit the colour scheme: the colour-role tiles (`wireColorEdits`) and the

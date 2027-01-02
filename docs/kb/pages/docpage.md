@@ -4,9 +4,6 @@
 margin on prose tabs, and live co-editing. garnish's [Files page](files.md)
 mounts it, and another application can import it without the designer.
 
-<!-- Repo-side source for the server page garnish/pages/docpage.md.
-     Edit HERE and push with kbupload. -->
-
 ## Using it
 
 ```go

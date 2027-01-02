@@ -5,9 +5,6 @@ screen of an application. [servedpage](servedpage.md) reads the page; this packa
 each such screen needs besides: it asks for the page and calls its handlers as the person
 signed in, asks them before a command that wants it, copies text and shows messages.
 
-<!-- Repo-side source for the server page garnish/pages/servedhost.md.
-     Edit HERE and push with kbupload. -->
-
 ```go
 screen := servedhost.New("stock", servedhost.Options{
 	Owner: "stock", Kind: "stock_list", Words: words,

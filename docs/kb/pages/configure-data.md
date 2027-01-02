@@ -9,9 +9,7 @@ for every bindable target, from rows collections to toolbars.
 Which binding flow a widget opens is decided by the widget's own catalog
 declaration, not by a list of type names here.
 
-<!-- Repo-side source for the server page garnish/pages/configure-data.md.
-     Edit HERE and push with kbupload.
-     The sibling folder configure-data/ holds the golden screens. -->
+<!-- The sibling folder configure-data/ holds the golden screens. -->
 
 ## Do not extend this wizard
 

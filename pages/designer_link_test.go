@@ -317,3 +317,17 @@ func TestDesigner_StartDesignDialog(t *testing.T) {
 		t.Fatal("dialog closed on refusal")
 	}
 }
+
+// A file without a design has nothing to annotate, but it is still the page that the
+// person edits: the lookup's answer must not take it off the canvas.
+func TestDesigner_FileWithoutDesignKeepsItsPage(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "pages", "home.glimmer.go")
+	seedGlimmerFile(t, path)
+	d := linkDesigner(t, dir, &fakeLinkClient{})
+	d.OpenCanvasTab(path)
+	waitLink(t, d, "no design", func() bool { return linkText(t, d) == "No design for this file" })
+	if d.canvas.Overlay().Content() == nil {
+		t.Fatal("the canvas lost its page when the file turned out to have no design")
+	}
+}

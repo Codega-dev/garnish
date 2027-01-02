@@ -19,6 +19,9 @@ import (
 type sendClient interface {
 	Bundle(ctx context.Context, ticketID string) (designs.Bundle, error)
 	ReviseFile(ctx context.Context, ticketID, text, source string, picture []byte) (string, error)
+	Revise(ctx context.Context, ticketID, text, picked string) (string, error)
+	SaveDraft(ctx context.Context, ticketID, from, source string) error
+	StopDraft(ctx context.Context, ticketID string) error
 }
 
 type liveSendClient struct{}
@@ -28,6 +31,17 @@ func (liveSendClient) Bundle(ctx context.Context, ticketID string) (designs.Bund
 }
 func (liveSendClient) ReviseFile(ctx context.Context, ticketID, text, source string, picture []byte) (string, error) {
 	return designs.New(gql.ClientFromAppSettings()).ReviseFile(ctx, ticketID, text, source, picture)
+}
+
+func (liveSendClient) Revise(ctx context.Context, ticketID, text, picked string) (string, error) {
+	return designs.New(gql.ClientFromAppSettings()).Revise(ctx, ticketID, text, picked)
+}
+func (liveSendClient) SaveDraft(ctx context.Context, ticketID, from, source string) error {
+	return designs.New(gql.ClientFromAppSettings()).SaveDraft(ctx, ticketID, from, source)
+}
+
+func (liveSendClient) StopDraft(ctx context.Context, ticketID string) error {
+	return designs.New(gql.ClientFromAppSettings()).StopDraft(ctx, ticketID)
 }
 
 func (d *Designer) sendClientOrLive() sendClient {
@@ -42,7 +56,7 @@ func (d *Designer) sendRow() (*inputs.Container, *inputs.ButtonGroup, *inputs.Te
 	if row == nil {
 		return nil, nil, nil, nil
 	}
-	tools, _ := core.FindByID(row, "designer-tools").(*inputs.ButtonGroup)
+	tools, _ := core.FindByID(d, "designer-tools").(*inputs.ButtonGroup)
 	text, _ := core.FindByID(row, "designer-send-text").(*inputs.TextInput)
 	btn, _ := core.FindByID(row, "designer-send-btn").(*inputs.Button)
 	return row, tools, text, btn
@@ -53,6 +67,7 @@ func (d *Designer) hideSendRow() {
 		row.SetVisible(false)
 	}
 	d.sendShown = false
+	d.refreshParts()
 }
 
 // showSendRow shows the send row for a linkable file whose open design
@@ -78,6 +93,7 @@ func (d *Designer) showSendRow() {
 	d.refreshSendButton()
 	row.SetVisible(true)
 	d.sendShown = true
+	d.refreshParts()
 }
 
 func (d *Designer) refreshSendButton() {
@@ -201,6 +217,9 @@ func (d *Designer) setFileNotesDesign(open designs.FileDesign, file string) {
 		return
 	}
 	fn.SetFile(file)
+	if d.draftOf(d.canvas) != nil {
+		fn.SetPicture("draft") // mci's name for the picture of a draft
+	}
 	fn.SetDesign(open.ID, open.State)
 	d.loadFileNotesBundle(open.ID)
 	d.showSendRow()
@@ -284,6 +303,10 @@ func (d *Designer) sendTab(c *widgets.Canvas, fn *cards.FileNotes, ticketID stri
 			failed("saving the file", err)
 			return
 		}
+	}
+	if dt := d.draftOf(c); dt != nil {
+		d.sendDraft(c, dt)
+		return
 	}
 	source, err := os.ReadFile(c.Path)
 	if err != nil {

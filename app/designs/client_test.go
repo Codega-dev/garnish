@@ -188,13 +188,13 @@ func TestFilePostsToDesignFile(t *testing.T) {
 }
 
 func TestForFileQueryAndByID(t *testing.T) {
-	g := &fakeGraphQL{reply: `{"designs":[{"id":"D2","name":"x","designKind":"page","repo":"garnish","file":"pages/x.glimmer.go","updatedAt":"2026-12-01T00:00:00Z","state":{"name":"designing"}}]}`}
+	g := &fakeGraphQL{reply: `{"designs":[{"id":"D2","name":"x","designKind":"page","executor":"draft","repo":"garnish","file":"pages/x.glimmer.go","updatedAt":"2026-12-01T00:00:00Z","state":{"name":"designing"}}]}`}
 	c := New(&fakeCaller{}).WithGraphQL(g)
 	rows, err := c.ForFile(context.Background(), "garnish", "pages/x.glimmer.go")
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("ForFile = %+v, %v", rows, err)
 	}
-	if rows[0].ID != "D2" || rows[0].State != "designing" || rows[0].Kind != "page" || rows[0].File != "pages/x.glimmer.go" || rows[0].UpdatedAt.IsZero() {
+	if rows[0].ID != "D2" || rows[0].State != "designing" || rows[0].Kind != "page" || rows[0].Executor != ExecutorDraft || rows[0].File != "pages/x.glimmer.go" || rows[0].UpdatedAt.IsZero() {
 		t.Fatalf("row = %+v", rows[0])
 	}
 	for _, want := range []string{"repo:{_eq:$repo}", "file:{_eq:$file}", "file", "state { name }", "direction:DESC"} {
@@ -244,5 +244,27 @@ func TestReviseSendsEmptyText(t *testing.T) {
 	body, _ := f.body.(map[string]any)
 	if text, ok := body["text"]; !ok || text != "" {
 		t.Fatalf("body = %v, want an empty text", f.body)
+	}
+}
+
+// A draft comes with its samples and the one before the round, and Save and Stop say what
+// mci.design.draft.* reads.
+func TestDraft(t *testing.T) {
+	f := &fakeCaller{reply: `{"ok":true,"draft":"package pages","draft_samples":{"list":[["a"]]},"draft_before":"package old"}`}
+	c := New(f)
+	b, err := c.Bundle(context.Background(), "D1")
+	if err != nil || b.Draft != "package pages" || b.DraftBefore != "package old" || string(b.DraftSamples) != `{"list":[["a"]]}` {
+		t.Fatalf("bundle %+v, %v", b, err)
+	}
+	sent := func() string { raw, _ := json.Marshal(f.body); return f.handler + string(raw) }
+	if err := c.SaveDraft(context.Background(), "D1", "old", "new"); err != nil || sent() != `mci.design.draft.save{"from":"old","source":"new","ticketId":"D1"}` {
+		t.Errorf("save sent %s, %v", sent(), err)
+	}
+	if err := c.StopDraft(context.Background(), "D1"); err != nil || sent() != `mci.design.draft.stop{"ticketId":"D1"}` {
+		t.Errorf("stop sent %s, %v", sent(), err)
+	}
+	f.reply = `{"ok":false,"error":"it does not draw"}`
+	if err := c.SaveDraft(context.Background(), "D1", "old", "new"); err == nil || !strings.Contains(err.Error(), "does not draw") {
+		t.Errorf("a refused save: %v", err)
 	}
 }
