@@ -27,9 +27,6 @@ opens the note box on its mark in the active design tab. The strip's last
 tab, `New design`, holds the design-intake chat (`designs-chat`); it is
 hidden until the list's New design button shows and selects it.
 
-<!-- Repo-side source for the server page garnish/pages/designer.md.
-     Edit HERE and push with kbupload. -->
-
 ## What the user can do
 
 - Browse the project (and, in dev mode, the local glimmer checkout) in the

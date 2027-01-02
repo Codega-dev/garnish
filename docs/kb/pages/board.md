@@ -7,9 +7,6 @@ that the board is its own page, that the person using it arranges which
 workflow state shows in which lane, and that a ticket moves by dragging
 — every legal move its own drop target.
 
-<!-- Repo-side source for the server page garnish/pages/board.md.
-     Edit HERE and push with kbupload. -->
-
 ## Data
 
 The page queries the `tickets` table across every kind (`kind`, `title`,

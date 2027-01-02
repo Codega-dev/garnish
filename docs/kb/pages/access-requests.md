@@ -7,9 +7,6 @@ human entry point is "Request access" on the Groups page; the approvals
 page serves the admins; the tickets kind filter and the plugins page
 both reach it.
 
-<!-- Repo-side source for the server page garnish/pages/access-requests.md.
-     Edit HERE and push with kbupload. -->
-
 ## Request access (Groups page)
 
 A group the caller can see but holds no role in offers "Request access"

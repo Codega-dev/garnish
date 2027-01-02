@@ -8,9 +8,6 @@ honouring each block's break hints, stamping headers and footers — and
 window, no GPU. This page is the designer workflow: how to make a page
 print differently, and which override to reach for.
 
-<!-- Repo-side source for the server page garnish/pages/printing.md.
-     Edit HERE and push with kbupload. -->
-
 ## The default: print as-is
 
 A page with no print authoring prints its screen tree. The pipeline

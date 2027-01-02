@@ -8,9 +8,6 @@ attaches the imperative pieces the designer layout does not express: the
 Add button's group creation, per-row delete, inline insert/edit mutations and
 the initial connection.
 
-<!-- Repo-side source for the server page garnish/pages/groups.md.
-     Edit HERE and push with kbupload. -->
-
 ## What the user can do
 
 - Add a group from the toolbar name field (`groups-name`), optionally under a

@@ -9,9 +9,6 @@ entailment rows. `NewModels` builds the page and binds the Runs sources;
 `Update` drains UI work marshalled back from fetch goroutines through
 `pendingUI`.
 
-<!-- Repo-side source for the server page garnish/pages/models.md.
-     Edit HERE and push with kbupload. -->
-
 ## What the user can do
 
 - **Labels:** choose a dataset set, filter and order, and step through the

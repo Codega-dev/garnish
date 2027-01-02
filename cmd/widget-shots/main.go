@@ -4,8 +4,7 @@
 // docs/shots/ so they can be audited side-by-side against MUI's reference
 // docs. The drag-and-drop (`garnish-dnd-*`) scenes are the exception: they land
 // in the DnD wiki section's asset folder
-// (docs/kb/designer/drag-and-drop/index.assets/) so the wiki copy is the single
-// source of truth and cmd/kbupload pushes them to the server.
+// (docs/kb/designer/drag-and-drop/index.assets/), where the pages embed them.
 // Run as go run -tags shots ./cmd/widget-shots …: the shot fixtures and this
 // tool build only under the `shots` tag, so the production build never sees
 // them.

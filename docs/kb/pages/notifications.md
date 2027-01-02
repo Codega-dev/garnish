@@ -7,9 +7,6 @@ known table, the Filter speaks audience on top of conditions, Bind is a
 field mapping prefilled by name — and every step reuses the one binding
 dialog (`ConfigureBinding`), never a wizard of its own.
 
-<!-- Repo-side source for the server page garnish/pages/notifications.md.
-     Edit HERE and push with kbupload. -->
-
 ## The table
 
 `core-notifications` owns the `Notifications` table: one row per

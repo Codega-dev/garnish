@@ -5,9 +5,6 @@ it. How the wiki itself works (reading, drafts, comments, publishing, signatures
 PDF) is on [its own page](wikipage.md); this one is about the entry,
 `pages/wiki.go`.
 
-<!-- Repo-side source for the server page garnish/pages/wiki.md.
-     Edit HERE and push with kbupload. -->
-
 ## What garnish gives the wiki
 
 | Hook | From |
@@ -81,6 +78,5 @@ drawn is replaced by the wiki's own version of it.
 
 ## A wiki that is only read
 
-The plugin can keep its pages in the omni Files store, where `cmd/kbupload` puts
-garnish's own documentation. It then only reads: pages, links, search, images beside a
+The plugin can keep its pages in the omni Files store. It then only reads: pages, links, search, images beside a
 page and PDFs work, there are no drafts and no history, and the page is read only.

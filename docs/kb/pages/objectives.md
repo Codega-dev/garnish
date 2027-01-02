@@ -7,9 +7,6 @@ carries the objective's children and a chart of its samples with the
 target drawn as a goal line; clicking a card opens that objective's
 ticket.
 
-<!-- Repo-side source for the server page garnish/pages/objectives.md.
-     Edit HERE and push with kbupload. -->
-
 ## Data
 
 The page queries the Objective ticket kind (`objectives`), whose samples

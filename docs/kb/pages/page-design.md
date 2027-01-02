@@ -10,9 +10,6 @@ coverage) rather than a black box. This view is NOT a plugin view:
 plugin views are display-only by contract, and this view takes input
 (picks, pins, answers, revised briefs).
 
-<!-- Repo-side source for the server page garnish/pages/page-design.md.
-     Edit HERE and push with kbupload. -->
-
 ## The loop
 
 ```

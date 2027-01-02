@@ -14,9 +14,6 @@ single files (`goread`) and owns the widget catalog; it must not know
 which folder the designer treats as current. See `CLAUDE.md`
 ("no leaky abstractions in reverse").
 
-<!-- Repo-side source for the server page garnish/pages/project.md.
-     Edit HERE and push with kbupload. -->
-
 ## One page = one file pair
 
 * `foo.glimmer.go` — `func (Foo) Build()` widget tree. Parsed on open
