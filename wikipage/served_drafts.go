@@ -161,6 +161,9 @@ func (t *DraftTalk) load() {
 		if p.wiki != w || errors.Is(err, wikifs.ErrSignedOut) { // they are read when somebody is back
 			return
 		}
+		if p.gone(t.ref) || !slices.Contains(p.servedList.talks, t) {
+			return // the draft went while the read was in flight
+		}
 		if err != nil {
 			p.opts.Notify.Error(draftTopic+string(t.ref), "The comments could not be read: "+plain(err))
 			return
@@ -179,6 +182,12 @@ func (t *DraftTalk) send(sub inputs.DiscussionSubmission) {
 	p, w := t.page, t.page.wiki
 	w.CommentDraft(t.ref, discussion.WriteMentions(sub.Text, sub.Mentions), func(err error) {
 		if p.wiki != w {
+			return
+		}
+		if err != nil && p.gone(t.ref) { // the draft went while the comment was on its way
+			if t.closed {
+				t.keep(sub.Text)
+			}
 			return
 		}
 		if err != nil && t.closed {
