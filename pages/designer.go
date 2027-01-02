@@ -673,7 +673,7 @@ func (d *Designer) SaveAllCanvases() (saved int, failures []string) {
 	stack := d.canvasTabs.Stack()
 	var order, sameFolder []int
 	for i := 0; i < stack.Count(); i++ {
-		if c, _ := stack.PageAt(i).(*widgets.Canvas); c == nil {
+		if c, _ := widgets.CanvasIn(stack.PageAt(i)); c == nil {
 			continue
 		} else if d.tabs == nil || c.IsDirty() {
 			order = append(order, i)
@@ -682,7 +682,7 @@ func (d *Designer) SaveAllCanvases() (saved int, failures []string) {
 		}
 	}
 	for n, i := range append(order, sameFolder...) {
-		c := stack.PageAt(i).(*widgets.Canvas)
+		c, _ := widgets.CanvasIn(stack.PageAt(i))
 		if n >= len(order) && !d.variantsUnsaved(c) { // else no save so far wrote its variants
 			continue
 		}

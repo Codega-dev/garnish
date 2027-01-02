@@ -34,7 +34,7 @@ func (d *Designer) handleExplorerFileRenamed(ev files.FileRenamedEvent) {
 	stack := d.canvasTabs.Stack()
 	activeTouched := false
 	for i := 0; i < stack.Count(); i++ {
-		c, _ := stack.PageAt(i).(*widgets.Canvas)
+		c, _ := widgets.CanvasIn(stack.PageAt(i))
 		if c == nil {
 			continue
 		}
@@ -98,7 +98,7 @@ func (d *Designer) showCanvasTabMenu(idx int, pos render.Point) {
 		d.canvasTabMenu.Show(pos)
 		return
 	}
-	c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas)
+	c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(idx))
 	if c == nil || c.Path == "" {
 		return
 	}
@@ -119,7 +119,7 @@ func (d *Designer) beginCanvasTabRename(idx int) {
 	if d.canvasTabs == nil {
 		return
 	}
-	c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas)
+	c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(idx))
 	if c == nil || c.Path == "" {
 		return
 	}
@@ -155,7 +155,7 @@ func (d *Designer) renameCanvasFile(idx int, newName string) {
 	if d.canvasTabs == nil {
 		return
 	}
-	c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas)
+	c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(idx))
 	if c == nil || c.Path == "" {
 		return
 	}

@@ -104,6 +104,9 @@ type annotator struct {
 	// annotator itself selects under its mutex: the signal is synchronous
 	// and the mutex is not re-entrant.
 	selecting bool
+	// places tells where the nodes are that notes are about; nil where a picture is
+	// drawn on, which does not change.
+	places func() []NodePlace
 	// onNotesChanged runs (under the mutex) after every change to the
 	// stored notes; the board view re-badges its tabs and relabels Revise.
 	onNotesChanged func()
@@ -122,6 +125,7 @@ type pendingStroke struct {
 	stroke    inputs.Stroke
 	widgetIDs []string
 	scope     AnnotationScope
+	at        attachment
 	posting   bool
 }
 
@@ -291,6 +295,7 @@ func (a *annotator) post(fn func()) { a.q.post(fn) }
 func (a *annotator) update() {
 	a.q.drain()
 	a.mu.Lock()
+	a.followNodesLocked()
 	a.trackNoteLocked()
 	a.mu.Unlock()
 }
@@ -455,13 +460,16 @@ func (a *annotator) markScreenRectLocked(mark int) (render.Rect, bool) {
 
 // noteCaptionLocked is the box's caption: "Note N", and on the page view
 // the scope the mark resolved to (the widget id or the whole preview).
-func (a *annotator) noteCaptionLocked(mark int, scope AnnotationScope) string {
+func (a *annotator) noteCaptionLocked(mark int, scope AnnotationScope, at attachment) string {
 	caption := "Note " + itoa(mark)
 	if a.board {
 		return caption
 	}
 	if scope.IsWidget() {
 		return caption + " · " + scope.Target
+	}
+	if at.ID != "" {
+		return caption + " · " + at.ID
 	}
 	if a.file {
 		return caption + " · whole file"
@@ -483,14 +491,15 @@ func (a *annotator) openNoteLocked(mark int) bool {
 	a.closeNoteLocked(true)
 	n := &openNote{mark: mark, ticket: a.ticketID}
 	var scope AnnotationScope
+	var at attachment
 	text := ""
 	if i := a.pendingIndexLocked(mark); i >= 0 {
 		if a.strokes[i].posting {
 			return false
 		}
-		n.fresh, scope = true, a.strokes[i].scope
+		n.fresh, scope, at = true, a.strokes[i].scope, a.strokes[i].at
 	} else if r := a.openRecordLocked(mark); r != nil {
-		n.recID, n.orig, scope, text = r.ID, r.Body, r.Scope, r.Body
+		n.recID, n.orig, scope, at, text = r.ID, r.Body, r.Scope, r.at, r.Body
 	} else {
 		return false
 	}
@@ -503,7 +512,7 @@ func (a *annotator) openNoteLocked(mark int) bool {
 	if a.noteCard == nil {
 		a.wireNote()
 	}
-	a.noteCard.SetNote(a.noteCaptionLocked(mark, scope), text, !n.fresh)
+	a.noteCard.SetNote(a.noteCaptionLocked(mark, scope, at), text, !n.fresh)
 	anchor := core.NewBaseWidget(a.id + "-note-anchor")
 	anchor.SetBounds(rect)
 	pop := inputs.NewPopover(a.id+"-note", anchor, a.noteCard)
@@ -640,6 +649,9 @@ func (a *annotator) postNoteLocked(n *openNote, text string) *noteSave {
 	p := a.strokes[i]
 	a.strokes[i].posting = true
 	anchor := AnnotationData(p.scope, p.stroke.Mark, p.stroke.Tool, p.stroke.Points, p.widgetIDs)
+	if p.at.ID != "" {
+		anchor["stroke"].(map[string]any)["at"] = p.at
+	}
 	ticket := n.ticket
 	s := a.startSaveLocked()
 	go func() {
@@ -675,6 +687,7 @@ func (a *annotator) postNoteLocked(n *openNote, text string) *noteSave {
 				Scope: p.scope, Mark: p.stroke.Mark, Tool: p.stroke.Tool,
 				Points:    append([]inputs.Point(nil), p.stroke.Points...),
 				WidgetIDs: append([]string(nil), p.widgetIDs...),
+				at:        p.at,
 			})
 			a.restoreOverlayStrokesLocked()
 			a.notesChangedLocked()

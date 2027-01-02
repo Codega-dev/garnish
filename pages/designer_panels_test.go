@@ -46,11 +46,11 @@ func TestDesigner_PanelsDeclaredInSlots(t *testing.T) {
 	if _, ok := pc[0].(*cards.Palette); !ok {
 		t.Fatalf("palette-slot child is %T, want *cards.Palette", pc[0])
 	}
-	// canvas-slot: the tab strip, the placeholder label, what is
-	// shown with the note tools, the send row, and the file↔design link bar at the bottom.
+	// canvas-slot: the tab strip, the placeholder label, the
+	// send row with the note tools, and the file↔design link bar with what is shown.
 	cc := slotChild("canvas-slot")
-	if len(cc) != 5 {
-		t.Fatalf("canvas-slot children = %d, want 5", len(cc))
+	if len(cc) != 4 {
+		t.Fatalf("canvas-slot children = %d, want 4", len(cc))
 	}
 	var tabStrip *inputs.TabView
 	var placeholder *inputs.Label
@@ -69,8 +69,8 @@ func TestDesigner_PanelsDeclaredInSlots(t *testing.T) {
 	if tabStrip == nil || placeholder == nil {
 		t.Fatalf("canvas-slot children = %v, want the tab strip, the placeholder label and the link bar", cc)
 	}
-	if cc[3].ID() != "designer-send" || cc[4].ID() != "designer-link" {
-		t.Fatalf("last two canvas-slot children = %q, %q, want designer-send then designer-link", cc[3].ID(), cc[4].ID())
+	if cc[2].ID() != "designer-send" || cc[3].ID() != "designer-link" {
+		t.Fatalf("last two canvas-slot children = %q, %q, want designer-send then designer-link", cc[2].ID(), cc[3].ID())
 	}
 
 	// Tab rows: the placeholder is hidden while any tab is open.

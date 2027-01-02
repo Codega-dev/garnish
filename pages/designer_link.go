@@ -118,13 +118,28 @@ func (d *Designer) linkBar() (*inputs.Container, *inputs.Label, *inputs.Button) 
 	return row, lbl, btn
 }
 
-// hideLinkBar hides the row, taking no space.
+// hideLinkBar takes the link out of the row, and the row away with it when nothing else is
+// in it.
 func (d *Designer) hideLinkBar() {
 	if row, _, _ := d.linkBar(); row != nil {
-		row.SetVisible(false)
+		d.showLinkWidget("designer-link-text", false)
+		d.showLinkWidget("designer-link-action", false)
 	}
 	d.linkState = ""
 	d.linkShown = false
+	d.showLinkRow()
+}
+
+func (d *Designer) showLinkWidget(id string, v bool) {
+	if w := core.FindByID(d, id); w != nil && w.Base().IsVisible() != v {
+		w.Base().SetVisible(v)
+	}
+}
+
+// showLinkRow shows the row while there is something in it: the link, or the choice of
+// what the canvas shows.
+func (d *Designer) showLinkRow() {
+	d.showLinkWidget("designer-link", d.linkShown || d.partNames != "")
 }
 
 // showLinkBar sets the row's label and action and shows it. An empty
@@ -143,8 +158,9 @@ func (d *Designer) showLinkBar(label, action string, fn func()) {
 		btn.SetVariant(theme.ButtonText)
 	}
 	d.linkAction = fn
-	row.SetVisible(true)
+	lbl.SetVisible(true)
 	d.linkShown = true
+	d.showLinkRow()
 }
 
 // linkActionFn is the button's single handler; linkBarWired installs it
@@ -160,7 +176,8 @@ func (d *Designer) linkActionFn() {
 // lookup off the UI thread; a design tab runs ByID off the UI thread.
 func (d *Designer) refreshLinkBar() {
 	d.refreshParts()
-	d.showUndoRound(false)
+	d.showLinkWidget("designer-link-undo", false)
+	d.showLinkWidget("designer-link-reopen", false)
 	if dt := d.draftOf(d.canvas); dt != nil {
 		d.refreshDraft(d.canvas, dt)
 		return

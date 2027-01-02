@@ -250,10 +250,10 @@ func TestReviseSendsEmptyText(t *testing.T) {
 // A draft comes with its samples and the one before the round, and Save and Stop say what
 // mci.design.draft.* reads.
 func TestDraft(t *testing.T) {
-	f := &fakeCaller{reply: `{"ok":true,"draft":"package pages","draft_samples":{"list":[["a"]]},"draft_before":"package old"}`}
+	f := &fakeCaller{reply: `{"ok":true,"draft":"package pages","draft_samples":{"list":[["a"]]},"draft_before":"package old","draft_lost":["gone: a"]}`}
 	c := New(f)
 	b, err := c.Bundle(context.Background(), "D1")
-	if err != nil || b.Draft != "package pages" || b.DraftBefore != "package old" || string(b.DraftSamples) != `{"list":[["a"]]}` {
+	if err != nil || b.Draft != "package pages" || b.DraftBefore != "package old" || len(b.DraftLost) != 1 || string(b.DraftSamples) != `{"list":[["a"]]}` {
 		t.Fatalf("bundle %+v, %v", b, err)
 	}
 	sent := func() string { raw, _ := json.Marshal(f.body); return f.handler + string(raw) }
@@ -262,6 +262,9 @@ func TestDraft(t *testing.T) {
 	}
 	if err := c.StopDraft(context.Background(), "D1"); err != nil || sent() != `mci.design.draft.stop{"ticketId":"D1"}` {
 		t.Errorf("stop sent %s, %v", sent(), err)
+	}
+	if err := c.ReopenDraft(context.Background(), "D1"); err != nil || sent() != `mci.design.draft.reopen{"ticketId":"D1"}` {
+		t.Errorf("reopen sent %s, %v", sent(), err)
 	}
 	f.reply = `{"ok":false,"error":"it does not draw"}`
 	if err := c.SaveDraft(context.Background(), "D1", "old", "new"); err == nil || !strings.Contains(err.Error(), "does not draw") {

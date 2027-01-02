@@ -8,8 +8,8 @@ import (
 // FileNotes drives one file tab's draw overlay for one design ticket:
 // the shared annotator, scoped to the file the link bar computed.
 // Exactly one id from a stroke gives a widget scope on the file; any
-// other stroke is a whole-file note. Marks stay where they were drawn
-// because the overlay holds the document root.
+// other stroke is a whole-file note. A mark stays with the node it was
+// drawn on (file_notes_attach.go).
 type FileNotes struct {
 	annotator
 	file    string
@@ -41,8 +41,7 @@ func (fn *FileNotes) SetFile(file string) {
 }
 
 // SetPicture says that the board alt is a picture of this file, so what was drawn on it
-// are notes of the file too. They come after the file's own numbers, and sit where they
-// were drawn, which is near their widget when the canvas has another size.
+// are notes of the file too. They come after the file's own numbers.
 func (fn *FileNotes) SetPicture(alt string) {
 	fn.mu.Lock()
 	defer fn.mu.Unlock()
@@ -229,6 +228,9 @@ func (fn *FileNotes) OpenNotes() []NoteRow {
 	return openNoteRows(fileAnns, fn.removing, []string{fn.file}, func(r AnnotationRecord) string {
 		if r.Scope.IsWidget() {
 			return r.Scope.Target
+		}
+		if r.at.ID != "" {
+			return r.at.ID
 		}
 		return "Whole file"
 	})

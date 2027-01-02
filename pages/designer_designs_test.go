@@ -110,7 +110,7 @@ func TestDesigner_DesignTabFileCommands(t *testing.T) {
 	path := seedCanvasFile(t, dir, "a")
 	d.OpenCanvasTab(path)
 	// Drop the boot untitled tab so SaveAllCanvases only saves the file tab.
-	if c, _ := d.canvasTabs.Stack().PageAt(0).(*widgets.Canvas); c != nil && c.Path == "" {
+	if c, _ := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(0)); c != nil && c.Path == "" {
 		d.removeCanvasTab(0)
 	}
 	// Make the file tab dirty.
@@ -146,7 +146,7 @@ func TestDesigner_DesignTabFileCommands(t *testing.T) {
 	if got := d.canvasTabs.Stack().Count(); got != before+1 {
 		t.Fatalf("tabs = %d, want %d (re-open selects the existing file tab)", got, before+1)
 	}
-	if _, ok := d.canvasTabs.Stack().PageAt(d.canvasTabs.Active()).(*widgets.Canvas); !ok {
+	if _, ok := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(d.canvasTabs.Active())); !ok {
 		t.Fatal("re-opened file path did not select its canvas tab")
 	}
 	// Design tab context menu: Close, no Rename.
@@ -262,7 +262,7 @@ func TestDesigner_OpenInCanvasFromDesignTab(t *testing.T) {
 	if got := d.canvasTabs.Stack().Count(); got != before+1 {
 		t.Fatalf("tabs = %d, want %d after OpenInCanvas", got, before+1)
 	}
-	if _, ok := d.canvasTabs.Stack().PageAt(d.canvasTabs.Active()).(*widgets.Canvas); !ok {
+	if _, ok := widgets.CanvasIn(d.canvasTabs.Stack().PageAt(d.canvasTabs.Active())); !ok {
 		t.Fatal("OpenInCanvas did not open a file tab")
 	}
 	if strings.Contains(view.Status(), "no canvas host") {

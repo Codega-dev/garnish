@@ -33,10 +33,11 @@ export const places = {
   settle: [180, 143], // Settle conflicts…
   conflictMine: [1190, 652], // takes one's own version of the conflict that is shown
 
-  // The seeded projects' first page on the canvas: three widgets below each other.
-  title: [374, 136], // "Tides today", "Free berths"
-  note: [374, 160], // "High water at noon", "Two at the pier"
-  button: [601, 196], // "Show the week", "Take one"
+  // The seeded projects' first page on the canvas: three widgets below each
+  // other, drawn smaller than they are because a page shows at its full width.
+  title: [350, 123], // "Tides today", "Free berths"
+  note: [350, 134], // "High water at noon", "Two at the pier"
+  button: [601, 151], // "Show the week", "Take one"
   text: [1150, 306], // the inspector's field with a label's text
   buttonText: [1150, 422], // and with a button's
 }
