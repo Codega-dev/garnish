@@ -53,6 +53,9 @@ func (d *Designer) linkClientOrLive() linkClient {
 // of the open project, file the forward-slash path relative to it. ok is
 // false for an untitled tab, a path outside the project, or no open project.
 func (d *Designer) linkTarget(path string) (repo, file string, ok bool) {
+	if dt := d.drafts[path]; dt != nil {
+		return dt.repo, dt.file, true
+	}
 	dir := gql.ProjectDir()
 	if dir == "" || path == "" {
 		return "", "", false
@@ -67,12 +70,19 @@ func (d *Designer) linkTarget(path string) (repo, file string, ok bool) {
 // linkRepo is the name under which the designs of the project in dir are
 // stored: the lower-cased base name of the folder. In the browser the place
 // on the disk says nothing to anybody else, so there it is the project's
-// folder in the repository, "." for the root.
+// folder in the repository. A project that is the whole repository has no folder: it is
+// its name in garnish.json, which is also what its checkout is called, and "." without one.
 func (d *Designer) linkRepo(dir string) string {
 	if d.tabs == nil {
 		return strings.ToLower(filepath.Base(dir))
 	}
-	return strings.ToLower(path.Clean(d.tabs.folder()))
+	folder := strings.ToLower(path.Clean(d.tabs.folder()))
+	if folder == "." {
+		if name := strings.ToLower(strings.TrimSpace(markedName(dir))); name != "" {
+			return name
+		}
+	}
+	return folder
 }
 
 // linkKind names the design kind for a project-relative file path: the
@@ -149,6 +159,12 @@ func (d *Designer) linkActionFn() {
 // refreshLinkBar recomputes the bar for the active tab. A file tab runs the
 // lookup off the UI thread; a design tab runs ByID off the UI thread.
 func (d *Designer) refreshLinkBar() {
+	d.refreshParts()
+	d.showUndoRound(false)
+	if dt := d.draftOf(d.canvas); dt != nil {
+		d.refreshDraft(d.canvas, dt)
+		return
+	}
 	if d.canvas != nil {
 		repo, file, ok := d.linkTarget(d.canvas.Path)
 		if !ok {
@@ -185,6 +201,14 @@ func (d *Designer) lookupFileDesign(repo, file string) {
 			}
 			if err != nil {
 				d.showLinkBar("Could not look up this file's design: "+err.Error(), "", nil)
+				return
+			}
+			if open, ok := openDesignForFile(rows); ok && open.Executor == designs.ExecutorDraft {
+				// The design's file is its draft. Sending the page itself would
+				// have the next round start over from it.
+				d.showLinkBar("Design: "+open.Name+" · "+open.State, "Edit draft", func() { d.openDraft(open.ID) })
+				d.linkState = ""
+				d.clearFileNotes()
 				return
 			}
 			if open, ok := openDesignForFile(rows); ok {
@@ -258,6 +282,10 @@ func (d *Designer) lookupDesignFile(panel *cards.DesignTicketPanel) {
 			}
 			if err != nil || des.File == "" {
 				d.hideLinkBar()
+				return
+			}
+			if des.Executor == designs.ExecutorDraft {
+				d.showLinkBar("Draft of "+des.File, "Edit draft", func() { d.openDraft(id) })
 				return
 			}
 			dir := gql.ProjectDir()
@@ -391,6 +419,11 @@ func (d *Designer) pollLinkBar() {
 		return
 	}
 	if time.Now().Before(d.linkNextPoll) {
+		return
+	}
+	if dt := d.draftOf(d.canvas); dt != nil {
+		d.linkNextPoll = time.Now().Add(linkPollEvery)
+		d.lookupDraft(d.canvas, dt)
 		return
 	}
 	repo, file, ok := d.linkTarget(d.linkPath)

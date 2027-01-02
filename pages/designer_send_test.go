@@ -34,6 +34,8 @@ type fakeSendClient struct {
 	bundle    designs.Bundle
 	bundleErr error
 	reviseErr error
+	saveErr   error
+	stops     int
 	calls     int
 	ticket    string
 	text      string
@@ -59,6 +61,30 @@ func (f *fakeSendClient) ReviseFile(_ context.Context, ticketID, text, source st
 		return "", f.reviseErr
 	}
 	return "designing", nil
+}
+
+func (f *fakeSendClient) Revise(_ context.Context, ticketID, text, _ string) (string, error) {
+	return f.ReviseFile(context.Background(), ticketID, text, "", nil)
+}
+
+func (f *fakeSendClient) SaveDraft(_ context.Context, _, from, source string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.saveErr != nil {
+		return f.saveErr
+	}
+	if from != f.bundle.Draft {
+		return errors.New("the draft changed since you opened it")
+	}
+	f.bundle.Draft = source
+	return nil
+}
+
+func (f *fakeSendClient) StopDraft(context.Context, string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stops++
+	return nil
 }
 
 func sendDesigner(t *testing.T, dir string, fc *fakeLinkClient, sc *fakeSendClient) *Designer {

@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -114,6 +115,18 @@ func TestLinkRepo(t *testing.T) {
 		if got := d.linkRepo("/repo/0a1b2c/lab"); got != want {
 			t.Errorf("for the folder %q it is %q", of, got)
 		}
+	}
+}
+
+// A project that is the whole repository is known by its name, as its checkout is.
+func TestLinkRepo_WholeRepository(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, projectMarkerName), []byte(`{"version":1,"name":"Garnish"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := &Designer{tabs: newTabFiles(nil, nil)}
+	if got := d.linkRepo(dir); got != "garnish" {
+		t.Errorf("linkRepo = %q", got)
 	}
 }
 

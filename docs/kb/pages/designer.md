@@ -129,6 +129,33 @@ design. On a refusal or transport error the dialog stays open, showing
 the error text with what was typed. An empty Name shows "Name is required"
 and makes no call.
 
+### The draft of a design
+
+A design whose executor is `draft` has a glimmer file of its own, its draft, which the
+server keeps with the design. The link bar of the page it is for says **Edit draft**
+instead of offering the send row: sending the page would start the design over. Edit draft
+opens the draft in a tab of its own (`pages/designer_draft.go`), on a copy in a temporary
+folder, so the project's page stays as it is until the design is approved and built.
+
+- **Save** stores the draft with the design (`mci.design.draft.save`). It is refused when
+  the draft changed on the server since it was opened, and when it does not draw.
+- **Send for a round** saves first. The model goes on from the saved draft and is told
+  which lines the person changed.
+- While the round runs the canvas is locked and the bar's button is **Stop**
+  (`mci.design.draft.stop`), which gives the draft back as it was, with the message.
+- **Undo round** brings back the draft from before the last round, and a second time the
+  round's.
+- Open notes that were drawn on the draft's picture show on its canvas, where they were
+  drawn, after the numbers of the file's own.
+- The design's sample rows show in the page's Trees, Tables and Lists. They are never in
+  the document.
+
+### One part at a time
+
+A page with dialogs as direct children of its root shows either the page or one of its
+dialogs: the **Showing** choice (in the row `designer-parts`, which also has the note tools) picks which, and selecting a widget brings
+its part into view. This is the canvas's alone; nothing is written to the document.
+
 ### File notes and the send row
 
 A file tab's page stays a `*widgets.Canvas`, but the canvas hosts its
@@ -173,10 +200,10 @@ is moved or deleted; its note stays open.
 The send row (`designer-send`, in `canvas-slot` directly above
 `designer-link`) is present only while the active tab is a linkable
 file whose open design is in `review`; otherwise it is hidden, taking
-no space, and no note box opens. It holds the tool group
-(`designer-tools`: Pen, Arrow, Box, Erase; no tool selected means
-`ToolSelect`, pressing the selected tool again returns to `ToolSelect`),
-a text field (`designer-send-text`, placeholder "What should change?")
+no space, and no note box opens. The tool group shows with it, in the row
+above (`designer-parts`, `designer-tools`: Pen, Arrow, Box, Erase; no tool
+selected means `ToolSelect`, pressing the selected tool again returns to
+`ToolSelect`). It holds a text field (`designer-send-text`, placeholder "What should change?")
 and the Send button (`designer-send-btn`, reading "Send for a round",
 or "Send for a round · N notes" while the file has N open notes). On a
 file tab whose file has an open design (in any state) the strip's Notes

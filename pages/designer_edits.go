@@ -42,7 +42,7 @@ func (d *Designer) takeEdits(project *string) []tabEdits {
 		left = slices.DeleteFunc(left, func(dir string) bool { return dir == folderOf(c) })
 	}
 	d.eachCanvas(func(_ int, c *widgets.Canvas) {
-		if c.IsDirty() {
+		if c.IsDirty() && d.draftOf(c) == nil { // a draft is no file of the project
 			take(c)
 		}
 	})

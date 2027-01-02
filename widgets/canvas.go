@@ -16,6 +16,7 @@ import (
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/nodeops"
 	"example.com/garnish/app/pagedesign"
+	"example.com/garnish/app/samplerows"
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/sourcetrip"
 	"example.com/garnish/cards"
@@ -511,6 +512,9 @@ type Canvas struct {
 	overlay           *inputs.DrawOverlay // hosts the document root
 	host              *rootOverlayHost    // presents the root at the overlay's size
 	overlaySubscribed bool
+	samples           samplerows.Rows
+	shownPart         string
+	locked            bool
 	onStrokeCommitted func(inputs.Stroke)
 	onMarkSelected    func(int)
 	onStrokeErased    func(inputs.Stroke)
@@ -805,11 +809,11 @@ func (c *Canvas) applySnapshot(snap *models.Document) {
 
 // Undo reverts the canvas to the snapshot taken before the most recent
 // mutation. Returns false when there's nothing to undo.
-func (c *Canvas) Undo() bool { return c.history.Undo() }
+func (c *Canvas) Undo() bool { return !c.locked && c.history.Undo() }
 
 // Redo re-applies the snapshot reverted by the most recent Undo call.
 // Returns false when there's nothing to redo.
-func (c *Canvas) Redo() bool { return c.history.Redo() }
+func (c *Canvas) Redo() bool { return !c.locked && c.history.Redo() }
 
 // IsDirty reports whether the document differs from the last saved
 // baseline (or the construction state). Undoing back to the saved
@@ -1021,6 +1025,7 @@ func NewCanvas(reg *catalog.Registry, doc *models.Document, onSelect func(string
 		cn.Base().Hints.StretchV = 1
 	}
 	c.ensureOverlay()
+	c.applyPart()
 	return c
 }
 
@@ -2954,7 +2959,7 @@ func (c *Canvas) computeDropGhostWithSize(parentID string, naturalW, naturalH, i
 // not the drag controller.
 func (c *Canvas) OnDrop(ev *core.DropEvent) bool {
 	typ, ok := c.resolveDropType(ev.Payload)
-	if !ok {
+	if !ok || c.locked {
 		return false
 	}
 	parentID := c.doc.Root.ID
@@ -3002,6 +3007,9 @@ func (c *Canvas) OnDrop(ev *core.DropEvent) bool {
 // moveNode relocates nodeID to newParentID at newIndex in the document tree,
 // then rebuilds the canvas and re-selects the moved node.
 func (c *Canvas) moveNode(nodeID, newParentID string, newIndex int) bool {
+	if c.locked {
+		return false
+	}
 	if nodeID == c.doc.Root.ID {
 		return false
 	}
@@ -3191,7 +3199,7 @@ func (c *Canvas) indexedInsertParent(parentID string) bool {
 
 func (c *Canvas) instantiate(typ string, props map[string]interface{}, parentID string, index int) *CanvasNode {
 	entry := c.registry.Get(typ)
-	if entry == nil {
+	if entry == nil || c.locked {
 		return nil
 	}
 	// Recover from a corrupt state where the root CanvasNode is missing
@@ -3499,7 +3507,7 @@ func (c *Canvas) removeNodeAndChildren(cn *CanvasNode) {
 // Delete removes the node with id (and any nested children) from the
 // canvas and document. Returns true if a matching node was found.
 func (c *Canvas) Delete(id string) bool {
-	if id == "" {
+	if id == "" || c.locked {
 		return false
 	}
 	// The root is structural — every doc has exactly one. Removing it
@@ -3762,7 +3770,7 @@ func (c *Canvas) ConvertNodeType(id, newType string) bool {
 // never bleed into the original. The document root can't be duplicated.
 // Returns false when id is unknown or is the root.
 func (c *Canvas) Duplicate(id string) bool {
-	if id == c.doc.Root.ID {
+	if id == c.doc.Root.ID || c.locked {
 		return false
 	}
 	src := c.doc.FindByID(id)
@@ -3891,6 +3899,9 @@ func (c *Canvas) reassignNodeIDs(n *models.NodeJSON) {
 // handleContextMenu pops up the Delete/Duplicate menu next to the cursor
 // position when a canvas node is right-clicked.
 func (c *Canvas) handleContextMenu(id string, pos render.Point) {
+	if c.locked {
+		return
+	}
 	// Structural wrappers aren't user-facing: a right-click resolves to the
 	// nearest real ancestor, same as a left-click selection.
 	id = c.nearestSelectable(id)
@@ -4029,6 +4040,10 @@ func (c *Canvas) Selected() string { return c.selected }
 // immediately stepping up to its parent.
 func (c *Canvas) setSelected(id string) {
 	id = c.nearestSelectable(id)
+	if c.locked {
+		id = ""
+	}
+	c.showPartOf(id)
 	c.selected = id
 	c.lastClickedID = ""
 	if c.onSelect != nil {
@@ -4537,7 +4552,7 @@ func (c *Canvas) Draw(screen canvas.Surface) {
 	// that the designer force-revealed, before the selection/drop rings so a
 	// selected hidden node still shows its ring on top.
 	for _, n := range c.nodes {
-		if c.nodeHiddenByOpenProp(n.NodeID) {
+		if c.nodeHiddenByOpenProp(n.NodeID) && n.NodeID != c.shownPart && c.partOf(n.NodeID) == c.shownPart {
 			drawHiddenAffordance(screen, n.Bounds())
 		}
 	}
@@ -4777,6 +4792,7 @@ func (c *Canvas) Reset(doc *models.Document) {
 	// card is a real droppable container. A no-op for docs that already carry
 	// them (round-tripped saves), so no spurious diff on a plain load.
 	c.ensureAllCardContainers()
+	c.applyPart()
 	c.relayout()
 	// Restore active step / tab before scroll: SetActiveStep / Select relayouts
 	// the host, so the scroll offsets are re-applied against final metrics.

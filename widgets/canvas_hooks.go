@@ -60,6 +60,7 @@ func (c *Canvas) revealHiddenForDesigner(cn *CanvasNode) {
 
 func (c *Canvas) installDesignerHooks(cn *CanvasNode) {
 	c.revealHiddenForDesigner(cn)
+	c.fillSamples(cn)
 	switch w := cn.Widget.(type) {
 	case *inputs.TabView:
 		nodeID := cn.NodeID
