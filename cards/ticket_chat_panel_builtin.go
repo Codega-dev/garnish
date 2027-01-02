@@ -388,6 +388,7 @@ func (p *TicketChatPanel) OpenBuiltinSession(id string) {
 	p.builtinSvc = nil
 	p.builtinSessionID = id
 	p.ensureBuiltin()
+	p.typeFetchOnce.Do(func() {}) // the fetch below is the first one
 	p.refreshBuiltinModelsAsync()
 	if p.builtinSvcOverride != nil {
 		p.loadBuiltinSessionOverride(id)
@@ -453,8 +454,9 @@ func (p *TicketChatPanel) newBuiltinChat() {
 	p.refreshBuiltinModelsAsync()
 }
 
-// fetchModelsOnce fills the model picker on first composer activity.
-// Construction and frame pumps never phone the chat plugin on their own.
+// fetchModelsOnce fills the model picker, the first time it is called: when
+// the panel opens as a chat tab, or else on first composer activity. Building
+// a panel never phones the chat plugin on its own.
 func (p *TicketChatPanel) fetchModelsOnce() {
 	if p.TicketID() != "" {
 		return

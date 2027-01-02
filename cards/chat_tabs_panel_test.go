@@ -10,6 +10,7 @@ import (
 
 	"example.com/garnish/app/chatprofiles"
 	"example.com/garnish/app/chattickets"
+	"example.com/garnish/chatpanel"
 	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
@@ -550,5 +551,44 @@ func TestChatTabsPanelStartFailureOpensNewChatWithError(t *testing.T) {
 	}
 	if got := r.p.Tabs().SessionTitle(sessions[0]); got != "New chat" {
 		t.Errorf("fallback title = %q, want New chat", got)
+	}
+}
+
+// TestChatTabsPickerIsThereFromTheStart: a tab has its model picker with no key
+// pressed, whether it is a new chat or a stored one, from one fetch each.
+func TestChatTabsPickerIsThereFromTheStart(t *testing.T) {
+	for name, store := range map[string]*tabsFakeStore{
+		"new chat":    {},
+		"stored chat": {opens: map[string][]omnichat.Conversation{"s": {{ID: "c1", Title: "Stored"}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fetches := 0
+			p := NewChatTabsPanel("picker-tabs")
+			base := p.Tabbed
+			p.Tabbed = chatpanel.NewTabbed("picker-tabs", func(id string) chatpanel.Tab {
+				panel := p.newTab(id).(*TicketChatPanel)
+				panel.listModelsFn = func(context.Context) ([]inputs.ChatModel, error) {
+					fetches++
+					return []inputs.ChatModel{{ID: "m1", Label: "Model One"}}, nil
+				}
+				return panel
+			}, nil)
+			base.Close()
+			p.SetScope("s")
+			p.SetSessionStore(store)
+			p.Start()
+			p.Update()
+			panels := p.Panels()
+			if len(panels) != 1 {
+				t.Fatalf("%d tabs, want 1", len(panels))
+			}
+			if got, _ := panels[0].Chat().ModelChoice(); got != "m1" {
+				t.Errorf("model in the picker = %q, want m1", got)
+			}
+			p.Update()
+			if fetches != 1 {
+				t.Errorf("%d fetches, want 1", fetches)
+			}
+		})
 	}
 }
