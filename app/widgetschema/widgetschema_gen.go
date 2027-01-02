@@ -5665,19 +5665,6 @@ var WidgetRegistry = map[string]TypeSchema{
 	"*inputs.FitWidth": {
 		TypeName: "*inputs.FitWidth",
 		ConfigFields: []Field{
-			{Name: "Content", GoType: "core.Widget",
-				CallSetter: func(w core.Widget, v any) bool {
-					x, ok := v.(core.Widget)
-					if !ok {
-						return false
-					}
-					w.(*inputs.FitWidth).SetContent(x)
-					return true
-				},
-				Get:          func(w core.Widget) any { return w.(*inputs.FitWidth).Content() },
-				Set:          func(w core.Widget, v any) { w.(*inputs.FitWidth).SetContent(v.(core.Widget)) },
-				MethodBacked: true,
-			},
 			{Name: "ContentWidth", GoType: "int",
 				CallSetter: func(w core.Widget, v any) bool {
 					x, ok := v.(int)

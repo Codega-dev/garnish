@@ -4,5 +4,6 @@ package widgets
 // rewrites this method in place — anything else in the file (the struct
 // definition, helpers, comments, imports you've added) is preserved.
 func (canvasFrame *CanvasFrame) Build() {
-	canvasFrame.SetContent(canvasFrame.canvas)
+	canvas := NewCanvas(canvasFrame.registry, canvasFrame.doc, canvasFrame.onSelect, canvasFrame.onMutate)
+	canvasFrame.AddChild(canvas)
 }

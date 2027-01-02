@@ -842,10 +842,10 @@ func (d *Designer) OpenCanvasTab(path string) {
 	}
 	idx := d.canvasTabs.Stack().Count()
 	// c must be declared before the closure so the closure can capture it by
-	// reference. NewCanvas is called in the next statement; by the time the
+	// reference. The frame makes it in the next statement; by the time the
 	// closure fires c will have its assigned value.
 	var c *widgets.Canvas
-	c = widgets.NewCanvas(d.registry, doc, d.onCanvasSelect, func() {
+	frame := widgets.NewCanvasFrame(d.registry, doc, d.onCanvasSelect, func() {
 		d.refreshInspector()
 		d.ensureSchemaColumnHooks()
 		d.refreshCanvasDirtyTab(idx)
@@ -865,6 +865,8 @@ func (d *Designer) OpenCanvasTab(path string) {
 			d.signalConnector.UpdateDocument(c.Doc())
 		}
 	})
+	frame.SetContentWidth(d.pageWidth(path))
+	c, _ = widgets.CanvasIn(frame)
 	c.Path = path
 	if d.tabs != nil {
 		d.tabs.opened(c, variants)
@@ -922,7 +924,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 		}
 		return cellFieldOptions(cols, schemaFields)
 	}
-	d.addCanvasTab(canvasTabLabel(path), widgets.NewCanvasFrame(c, d.pageWidth(path)))
+	d.addCanvasTab(canvasTabLabel(path), frame)
 	dot := inputs.NewBadge(d.canvasTabs.ID() + "_dirty_" + strconv.Itoa(idx))
 	dot.SetDot()
 	dot.SetColor(theme.Active().Tokens.Primary)
