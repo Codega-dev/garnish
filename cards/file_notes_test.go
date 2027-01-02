@@ -62,6 +62,13 @@ func normPoint(ov *inputs.DrawOverlay, b render.Rect) inputs.Point {
 	}
 }
 
+// awaitNote opens the note of mark. The fake has counted a post a moment before its answer
+// is back, and the note opens only then.
+func awaitNote(t *testing.T, fn *FileNotes, mark int) {
+	t.Helper()
+	waitPump(t, fn.Update, func() bool { return fn.OpenNote(mark) })
+}
+
 func TestFileNotes_StrokeOverOneNodePostsWidgetScope(t *testing.T) {
 	fn, fake := fileNotesFixture(t, fileNotesFile)
 	ov := fn.Overlay()
@@ -79,9 +86,7 @@ func TestFileNotes_StrokeOverOneNodePostsWidgetScope(t *testing.T) {
 	if len(ids) != 1 || ids[0] != "b" {
 		t.Fatalf("widget_ids = %v, want [b]", got.data["widget_ids"])
 	}
-	if !fn.OpenNote(mark) {
-		t.Fatal("the stored mark opened no note box")
-	}
+	awaitNote(t, fn, mark)
 	if got := fn.NoteCard().Caption(); got != "Note 1 · b" {
 		t.Fatalf("caption = %q, want %q", got, "Note 1 · b")
 	}
@@ -100,9 +105,7 @@ func TestFileNotes_BoxOverThreeNodesPostsPreviewScope(t *testing.T) {
 	if scope["kind"] != "preview" || scope["alt"] != fileNotesFile || scope["target"] != fileNotesFile {
 		t.Fatalf("scope = %v, want preview/%s/%s", scope, fileNotesFile, fileNotesFile)
 	}
-	if !fn.OpenNote(mark) {
-		t.Fatal("the stored mark opened no note box")
-	}
+	awaitNote(t, fn, mark)
 	if got := fn.NoteCard().Caption(); got != "Note 1 · whole file" {
 		t.Fatalf("caption = %q, want %q", got, "Note 1 · whole file")
 	}
@@ -113,9 +116,7 @@ func TestFileNotes_CloseWithTextSaves_EmptyOrEscapeDiscards(t *testing.T) {
 	ov := fn.Overlay()
 	mark := fn.CommitStroke(inputs.ToolPen, []inputs.Point{normPoint(ov, leafBounds(t, ov, "a"))})
 	waitPump(t, fn.Update, func() bool { return fake.postCount() == 1 })
-	if !fn.OpenNote(mark) {
-		t.Fatal("note box did not open")
-	}
+	awaitNote(t, fn, mark)
 	fn.SetNoteText("make this bigger")
 	fn.SaveNote()
 	waitPump(t, fn.Update, func() bool { return fake.updateCount() == 1 })
@@ -123,9 +124,7 @@ func TestFileNotes_CloseWithTextSaves_EmptyOrEscapeDiscards(t *testing.T) {
 		t.Fatalf("update = %q, want c-1|make this bigger", fake.updates[0])
 	}
 	// Escape discards a stored note's edit.
-	if !fn.OpenNote(mark) {
-		t.Fatal("note box did not reopen")
-	}
+	awaitNote(t, fn, mark)
 	fn.SetNoteText("changed my mind")
 	fn.DiscardNote()
 	if fake.updateCount() != 1 {
@@ -135,9 +134,7 @@ func TestFileNotes_CloseWithTextSaves_EmptyOrEscapeDiscards(t *testing.T) {
 	// already posted once at draw time.
 	mark2 := fn.CommitStroke(inputs.ToolPen, []inputs.Point{normPoint(ov, leafBounds(t, ov, "c"))})
 	waitPump(t, fn.Update, func() bool { return fake.postCount() == 2 })
-	if !fn.OpenNote(mark2) {
-		t.Fatal("second mark opened no box")
-	}
+	awaitNote(t, fn, mark2)
 	fn.CloseNote()
 	if fake.postCount() != 2 {
 		t.Fatal("closing an empty new mark posted again")
@@ -149,9 +146,7 @@ func TestFileNotes_RemoveAndEraseResolveAndTakeMarkOff(t *testing.T) {
 	ov := fn.Overlay()
 	m1 := fn.CommitStroke(inputs.ToolPen, []inputs.Point{normPoint(ov, leafBounds(t, ov, "a"))})
 	waitPump(t, fn.Update, func() bool { return fake.postCount() == 1 })
-	if !fn.OpenNote(m1) {
-		t.Fatal("note box did not open")
-	}
+	awaitNote(t, fn, m1)
 	fn.RemoveNote()
 	waitPump(t, fn.Update, func() bool { return fake.resolveCount() == 1 })
 	if len(ov.Strokes()) != 0 {
@@ -172,9 +167,7 @@ func TestFileNotes_FailedRemoveRestoresMarkWithStatus(t *testing.T) {
 	mark := fn.CommitStroke(inputs.ToolPen, []inputs.Point{normPoint(ov, leafBounds(t, ov, "a"))})
 	waitPump(t, fn.Update, func() bool { return fake.postCount() == 1 })
 	fake.resolveErr = errors.New("boom")
-	if !fn.OpenNote(mark) {
-		t.Fatal("note box did not open")
-	}
+	awaitNote(t, fn, mark)
 	fn.RemoveNote()
 	waitPump(t, fn.Update, func() bool { return len(ov.Strokes()) == 1 })
 	if fn.Status() == "" {
