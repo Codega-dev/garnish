@@ -2,7 +2,8 @@
 
 The page checks (`clipping`, `text-truncation`, `unbound-view`,
 `empty-container`, `widget-overlap`, `off-grid-spacing`, the six button
-rules, and the rest in `conformance/pagecheck`) are Advisory rules that run
+rules, and the rest in `conformance/pagecheck`) are mostly Advisory rules
+that run
 through `CheckGlimmerFile` (document tier: parse, materialize headless,
 preview, lay out at `DefaultPageW` x `DefaultPageH` = 1000x700, capped on
 each axis by the maximum the root declares, so a card with a fixed size is
@@ -11,6 +12,18 @@ judged at that size) and
 they ran from exactly three places, and none of them gated anything:
 
 Rule names: `chip-contrast`, `ragged-width`, `redundant-nesting`, `text-contrast`, `touching-buttons`.
+
+`row-alignment` is the exception to the Advisory pattern above: it is
+Blocking. `CheckRowAlignment` (`conformance/pagecheck/rowalignment.go`) wraps
+glimmer's `layoutcheck.MisalignedRows` over the laid-out tree in every state
+the sweep visits (each tab, via `checkTree`'s `eachState`), and reports each
+pair in plain words — the two widgets, the row that holds them, and how many
+pixels their alignment-box centres are apart. The alignment box is a button's
+frame, a field's box less its `AlignBoxer` insets, a `TextPainter`'s single
+painted line, or any other widget's bounds; pairs within 2px are aligned.
+What it skips: multi-line or stacked text, items taller than 64px, invisible
+widgets, and diagram or graph canvases. The sweep is clean for it — no
+backlog entries — so a new finding blocks until the row is aligned.
 
 - `TestCheckGlimmerFile_ScanPages` and `TestButtonRulesOverPages` globbed
   `../../pages/*.glimmer.go` and `../../cards/*.glimmer.go`: one directory

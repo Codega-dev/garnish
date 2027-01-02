@@ -45,6 +45,13 @@ const (
 	// is a defect a user sees, not a composition taste.
 	RuleIconUnresolved = "icon-unresolved" // a widget on the built page names an icon the active theme cannot resolve, so it shows the missing-icon glyph
 	RuleUndrawableText = "undrawable-text" // a widget's visible text holds a rune the bundled UI font cannot draw
+
+	// Row alignment (conformance/pagecheck/rowalignment.go): two single
+	// items in a horizontal row whose alignment-box centres differ by more
+	// than glimmer's layoutcheck tolerance. Blocking when the sweep is
+	// clean: a misaligned row is a visible defect, not composition taste.
+	RuleRowAlignment = "row-alignment" // single items in a horizontal row are not vertically aligned
+
 )
 
 // PageRuleNames is the page-structure vocabulary, for the same reason
@@ -62,6 +69,6 @@ func PageRuleNames() []string {
 		RuleSinglePrimary, RuleActionRun, RuleIconFirstAction,
 		RuleIconNeedsLabel, RuleIconButtonTooltip, RuleButtonAreaBudget,
 		RulePreviewParity, RuleUndeclaredRunning,
-		RuleIconUnresolved, RuleUndrawableText,
+		RuleIconUnresolved, RuleUndrawableText, RuleRowAlignment,
 	}
 }

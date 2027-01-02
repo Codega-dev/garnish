@@ -112,6 +112,7 @@ off-spec line, and the reason travels with the code.
 | `no-runtime-reflect` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckNoRuntimeReflect` | empty | [framework-discipline.md](framework-discipline.md) |
 | `off-grid-spacing` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckOffGridSpacing` | empty | [page-check-gate.md](page-check-gate.md) |
 | `preview-parity` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckPreviewParity` | empty | [preview-parity.md](preview-parity.md) |
+| `row-alignment` | Blocking | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckRowAlignment` | empty | [page-check-gate.md](page-check-gate.md) |
 | `purity` | Blocking | runtime | `glimmer/...` | `conformance/runtime:CheckPurityAll` | empty | [runtime/runtime.go](../../../conformance/runtime/runtime.go) |
 | `ragged-width` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckRaggedWidth` | empty | [page-check-gate.md](page-check-gate.md) |
 | `raw-color` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckRawColors` | listed | [raw-color.md](raw-color.md) |

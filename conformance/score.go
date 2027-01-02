@@ -178,6 +178,10 @@ func DefaultRLWeights() map[string]float64 {
 		// penalties (0.15), not a taste heuristic.
 		RuleIconUnresolved: 0.15,
 		RuleUndrawableText: 0.15,
+		// Row alignment (pagecheck/rowalignment.go): a misaligned row is a
+		// visible defect like the other Blocking composition rules, so it
+		// carries the same high-precision penalty.
+		RuleRowAlignment: 0.15,
 	}
 	// A rule that registers itself satisfies the weight bijection without a
 	// score.go edit: seed every registered rule's RLWeight unless the literal

@@ -161,6 +161,9 @@ func checkTree(root core.Widget, name string, w, h int, live bool) []conformance
 		// only exist on the built tree, not in source literals.
 		guard(func() { cur = append(cur, CheckIconUnresolved(root, name)...) })
 		guard(func() { cur = append(cur, CheckUndrawableText(root, name)...) })
+		// Row alignment (rowalignment.go): over the laid-out tree, in every
+		// state the sweep visits, like every other check in this list.
+		guard(func() { cur = append(cur, CheckRowAlignment(root, name)...) })
 		for _, f := range cur {
 			key := f.Rule + "\x00" + f.Message
 			if seen[key] {
