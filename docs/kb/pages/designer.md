@@ -143,7 +143,7 @@ folder, so the project's page stays as it is until the design is approved and bu
 - **Undo round** brings back the draft from before the last round, and a second time the
   round's.
 - When the round changed lines that the person had edited, the bar names the widgets
-  ("The round overrode …") until the draft is saved again. The design's comments have the
+  ("The round overrode …") until the draft is saved again, and a notification says it once. The design's comments have the
   lines.
 - A draft that was approved, or whose round failed, is there to look at. **Edit again**
   (`mci.design.draft.reopen`) takes the design back to review. No model runs.

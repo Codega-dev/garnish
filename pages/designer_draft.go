@@ -290,6 +290,8 @@ func (d *Designer) lookupDraft(c *widgets.Canvas, dt *draftTab) {
 				dt.before, dt.lost = b.DraftBefore, b.DraftLost
 				if err := d.replaceDraft(c, dt, b.Draft); err != nil {
 					d.draftFailed("Could not show the new draft", err)
+				} else if len(dt.lost) > 0 { // in full here, the bar has little room
+					d.statusChanged.Publish(notify.Note{Topic: "draft", Kind: notify.Warning, Text: overrode(dt.lost)})
 				}
 				dt.stored = b.Draft
 				if _, _, textIn, _ := d.sendRow(); dt.stopping && textIn != nil && textIn.Text() == "" {
@@ -403,12 +405,14 @@ func (d *Designer) showDraftBar(c *widgets.Canvas, dt *draftTab) {
 	case d.tabUnsaved(c):
 		text = "Edited, not saved"
 	case len(dt.lost) > 0:
-		text = "The round overrode " + lostNames(dt.lost)
+		text = overrode(dt.lost)
 	default:
 		text = "Saved"
 	}
 	d.showLinkBar(text, "Open design", func() { d.OpenDesignTab(dt.id, nil) })
 }
+
+func overrode(lines []string) string { return "The round overrode " + lostNames(lines) }
 
 // lostNames says in words which widgets the lines are about. The design's comments have
 // the lines themselves.

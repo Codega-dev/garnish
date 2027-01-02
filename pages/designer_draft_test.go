@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/designs"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/pagedesign"
 	"example.com/garnish/internal/testwait"
 	"example.com/garnish/widgets"
@@ -127,6 +128,8 @@ func TestDraft_EditSendAndUndo(t *testing.T) {
 	sc.bundle.DraftBefore, sc.bundle.Draft = edited, strings.Replace(edited, "By hand, twice", "Second round", 1)
 	sc.mu.Unlock()
 	setState(lc, "review")
+	var told string
+	d.statusChanged.Subscribe(func(n notify.Note) { told = n.Text })
 	look := func() { d.linkNextPoll = time.Time{}; d.pollLinkBar(); d.drainUI() }
 	testwait.UntilDo(t, 5*time.Second, "the new draft", look, func() bool { return dt.state == "review" })
 	if got := hello(c); got != "Second round" || c.Locked() || c.IsDirty() {
@@ -135,6 +138,9 @@ func TestDraft_EditSendAndUndo(t *testing.T) {
 
 	if got := linkText(t, d); got != "The round overrode hello" {
 		t.Errorf("after the round the bar says %q", got)
+	}
+	if told != "The round overrode hello" {
+		t.Errorf("after the round the notification says %q", told)
 	}
 
 	undo, _ := core.FindByID(d, "designer-link-undo").(*inputs.Button)
