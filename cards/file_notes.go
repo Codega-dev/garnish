@@ -13,6 +13,7 @@ import (
 type FileNotes struct {
 	annotator
 	file    string
+	picture string
 	overlay *inputs.DrawOverlay
 }
 
@@ -37,6 +38,34 @@ func (fn *FileNotes) SetFile(file string) {
 	defer fn.mu.Unlock()
 	fn.file = file
 	fn.picked = file
+}
+
+// SetPicture says that the board alt is a picture of this file, so what was drawn on it
+// are notes of the file too. They come after the file's own numbers, and sit where they
+// were drawn, which is near their widget when the canvas has another size.
+func (fn *FileNotes) SetPicture(alt string) {
+	fn.mu.Lock()
+	defer fn.mu.Unlock()
+	fn.picture = alt
+}
+
+// adoptPictureLocked makes the picture's notes the file's.
+func (fn *FileNotes) adoptPictureLocked() {
+	if fn.picture == "" {
+		return
+	}
+	last := 0
+	for _, r := range fn.annotations {
+		if r.Scope.Alt == fn.file {
+			last = max(last, r.Mark)
+		}
+	}
+	for i := range fn.annotations {
+		if r := &fn.annotations[i]; r.Scope.Alt == fn.picture {
+			r.Scope.Alt = fn.file
+			r.Mark += last
+		}
+	}
 }
 
 // SetOverlay installs the overlay to drive, wiring its stroke signals.
@@ -90,6 +119,7 @@ func (fn *FileNotes) SetTicket(ticketID, state string, anns []pagedesign.Annotat
 	fn.has = ticketID != ""
 	fn.picked = fn.file
 	fn.resetAnnotationsLocked(anns)
+	fn.adoptPictureLocked()
 	fn.applyOverlayVariantLocked()
 	fn.restoreOverlayStrokesLocked()
 }
@@ -108,6 +138,7 @@ func (fn *FileNotes) LoadAnnotations(ticketID string, anns []pagedesign.Annotati
 	}
 	fn.picked = fn.file
 	fn.resetAnnotationsLocked(anns)
+	fn.adoptPictureLocked()
 	fn.applyOverlayVariantLocked()
 	fn.restoreOverlayStrokesLocked()
 }

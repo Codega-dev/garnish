@@ -208,7 +208,9 @@ func (a *annotator) clearAnnotatorLocked() {
 	a.annotations, a.strokes, a.drafts, a.removing = nil, nil, nil, nil
 	a.busy = false
 	if a.overlay != nil {
-		a.overlay.SetContent(nil)
+		if !a.file { // a file's overlay holds the canvas's page, which is not ours to take away
+			a.overlay.SetContent(nil)
+		}
 		a.overlay.SetStrokes(nil)
 		a.selectMarkLocked(0)
 	}

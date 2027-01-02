@@ -35,6 +35,15 @@ type projectMarker struct {
 	EntriesByRole map[string]string `json:"entriesByRole,omitempty"`
 }
 
+// markedName is the name in dir's garnish.json, "" when it has none.
+func markedName(dir string) string {
+	var m projectMarker
+	if raw, err := os.ReadFile(filepath.Join(dir, projectMarkerName)); err != nil || json.Unmarshal(raw, &m) != nil {
+		return ""
+	}
+	return m.Name
+}
+
 // isProjectDir reports whether dir looks like a garnish project: it holds
 // the v1 marker, or (legacy) a pages/ tree or the dir itself with at least
 // one .glimmer.go file.

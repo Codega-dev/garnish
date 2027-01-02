@@ -398,6 +398,9 @@ func exists(path string) bool {
 
 // writeCanvas saves c's document to path.
 func (d *Designer) writeCanvas(c *widgets.Canvas, path string) error {
+	if dt := d.drafts[path]; dt != nil {
+		return d.saveDraft(c, dt)
+	}
 	if d.tabs == nil {
 		return saveDoc(path, c.Doc(), d.registry)
 	}
